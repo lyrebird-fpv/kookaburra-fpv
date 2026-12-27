@@ -1,0 +1,78 @@
+{
+  "schema": 3,
+  "sdk": "^1.5.0",
+  "id": "kookaburra",
+  "name": "Kookaburra FPV",
+  "version": "0.34.0",
+  "summary": "Live digital video from a WS VTX, with the goggles' own hardware.",
+  "description": "Adds KOOKABURRA to Select Aircraft: pick it, and the goggles find your WS digital VTX, connect to it and show its 720p picture with signal strength, VTX voltage and temperature, and the Betaflight OSD. Press the joystick for VTX power, power bypass and goggle power. New to these goggles? Press the VTX's bind button when it says Looking for your VTX. EXPERIMENTAL: bench tests only, do not fly with this. Take the props off and keep a fan on the VTX: it went from 43 to 91 °C in a minute without one. It TRANSMITS on 5.8 GHz: goggle power starts on low, and higher settings may not be allowed where you are, so check your local rules. Close OpenOFDM, PC Display and the goggles' Wi-Fi first.",
+  "authors": [
+    {
+      "name": "Lyrebird FPV",
+      "github": "https://github.com/lyrebird-fpv"
+    }
+  ],
+  "license": "GPL-2.0-only AND AGPL-3.0-or-later",
+  "links": {
+    "source": "https://github.com/lyrebird-fpv/kookaburra-fpv",
+    "issues": "https://github.com/lyrebird-fpv/kookaburra-fpv/issues"
+  },
+  "platforms": {
+    "zv902": "1.0.1600"
+  },
+  "requires": {
+    "core.menu": "^1.0.0",
+    "pcdisplay": ">=0.5.0 <0.7.0"
+  },
+  "default": false,
+  "maturity": "alpha",
+  "capabilities": [
+    "transmits on 5.8 GHz with the goggles' Wi-Fi chip while it is open, on low power unless you choose more",
+    "runs a small program in the Wi-Fi chip's memory while it is open; the chip falls silent by itself when Kookaburra ends",
+    "restarts the goggles' radio with OpenOFDM's receive program in its memory while it is open, and with its own firmware afterwards",
+    "can change your VTX's power setting and power bypass when you choose that in its menu",
+    "shows the video through PC Display and takes the BACK button and the joystick while it is open",
+    "adds KOOKABURRA to Select Aircraft",
+    "unpacks its programs into /data/local/tmp while it is open and deletes them afterwards"
+  ],
+  "assets": [
+    "assets/tile.rgba",
+    "assets/icon.rgba",
+    "assets/programs.kpk"
+  ],
+  "build": {
+    "preload": {
+      "src": [
+        "menu/row.c"
+      ]
+    },
+    "bins": {
+      "kookaburra": {
+        "src": [
+          "mod/launch.c"
+        ]
+      }
+    }
+  },
+  "menu": [
+    {
+      "label": "Kookaburra",
+      "subtitle": "Live picture from your VTX",
+      "icon": "assets/icon.rgba",
+      "run": "kookaburra",
+      "priority": 212
+    }
+  ],
+  "home": {
+    "order": 40,
+    "glyph": "picture",
+    "idle": "Off",
+    "hint": "In Select Aircraft, pick KOOKABURRA",
+    "logs": [
+      {
+        "label": "Kookaburra",
+        "file": "session.log"
+      }
+    ]
+  }
+}

@@ -16,26 +16,12 @@
 #include <vector>
 #include "fft2048.h"
 #include "simd8.h"
+#include "tables.h"
 namespace avrx {
 using cf = std::complex<float>;
 constexpr int N = 2048, CP = 256, L = 2304, NC = 1728, ND = 1536, NP = 192, ROWS = 50;
 
 inline double bessel0(double x) { double s = 1, t = 1; for (int k = 1; k < 40; k++) { t *= x * x / (4. * k * k); s += t; } return s; }   // (not in the phone's C++ library)
-
-struct Tables {
-  std::vector<int> gather, edge, start, target, P, A, seq;
-  explicit Tables(const std::string &path) {
-    FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) throw std::runtime_error("cannot open " + path + " (run export_tables.py)");
-    for (auto *v : {&gather, &edge, &start, &target, &P, &A, &seq}) {
-      int32_t n = 0;
-      if (std::fread(&n, 4, 1, f) != 1 || n <= 0 || n > 1 << 20) { std::fclose(f); throw std::runtime_error("bad tables"); }
-      v->resize(n);
-      if (std::fread(v->data(), 4, n, f) != size_t(n)) { std::fclose(f); throw std::runtime_error("short tables"); }
-    }
-    std::fclose(f);
-  }
-};
 
 struct Record { int seq = -1, len = 0; std::vector<uint8_t> data, user; };   // user: bytes in front of the video (messages, telemetry)
 struct BlockResult { int block = 0, nsym = 0, words = 0, bits = 6;   /* bits per carrier: 6 = 64QAM, 4 = 16QAM, 2 = QPSK */ float evm = 0; bool ok = false; Record rec; };

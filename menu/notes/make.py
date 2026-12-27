@@ -13,9 +13,9 @@ N=[('start','Starting','This takes about 20 seconds.','',0),
  ('over','No VTX for 10 minutes','Choose Kookaburra to look again.','',0),
  ('wifi','Wi-Fi is in use','Turn off hotspot, Screen Cast','and Wi-Fi, then try again.',1),
  ('busy','The radio is in use','Close OpenOFDM or PC Display,','then try again.',1),
- ('memory','Not enough memory free','Restart the goggles, then','add Kookaburra again.',1),
- ('restart','Restart the goggles','The Wi-Fi chip needs a restart.','Then add Kookaburra again.',1),
- ('fail','That did not work','Save the logs with the helper','on the PC.',1)]
+ ('memory','Not enough memory free','Restart the goggles, then','try again.',1),
+ ('restart','Restart the goggles','The Wi-Fi chip needs a restart.','',1),
+ ('fail','That did not work','Restart the goggles and try again.','The logs say what happened.',1)]
 def draw(t,a,b,bad):
     s=c.ImageSurface(c.FORMAT_RGB24,1280,720); x=c.Context(s); x.set_source_rgb(.045,.055,.075); x.paint()
     def text(y,z,size,col,bold=False):

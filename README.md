@@ -50,7 +50,7 @@ Three sessions on 27 December 2026, on 5805 MHz:
 
 ## How it works
 
-1. **Receive.** The goggles' radio delivers raw samples at 27 MS/s, through radio access from the OpenOFDM mod.
+1. **Receive.** The goggles' radio delivers raw samples at 27 MS/s, with the radio program from OpenOFDM.
 2. **Decode.** A decoder derived from Fire18Parrot's AVATAR-OPENRX turns the samples into H.265 on the goggles' four Cortex-A55 cores.
 3. **Answer.** A WS VTX expects to hear from its goggles. The goggles' Wi-Fi chip sends those replies.
 4. **Display.** The goggles' hardware video decoder shows the picture. BACK exits and returns the radio to normal.
@@ -62,32 +62,44 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 ## Requirements
 
 - G3 goggles on firmware **01.00.1600**
-- [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) with the OpenOFDM and PC Display mods
-- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S)
-- A Windows PC and a USB cable
+- [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) with its PC Display mod
+- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S; others are untested)
+
+The radio program from OpenOFDM 0.2.3 is included, so OpenOFDM itself does not have to be installed.
+
+## Installing it as a tinkerglass mod
+
+**There is no release yet.** The mod builds and passes its tests on a PC, but has not run on real goggles. Once there is a release:
+
+1. On the tinkerglass page, turn on **Developer mode** and tick **Show and install untrusted mods**.
+2. Add `https://github.com/lyrebird-fpv/kookaburra-fpv` as a mod repository.
+3. Choose Kookaburra FPV and PC Display, then **Try until restart**. That loads them into memory only: a restart takes them off again.
 
 ## Using it
 
-1. Fit the VTX's antenna and point a fan at it.
-2. Connect the goggles by USB and start `Kookaburra-Helper.exe`. There is no download yet, so build it first (see Building). It finds adb, or offers to download it from Google.
-3. Follow the steps in the app to add the menu entry. The goggles' menu goes dark for up to two minutes while it restarts.
-4. On the goggles, open *Select Aircraft* and choose **KOOKABURRA**.
+1. Take the props off, fit the VTX's antenna and point a fan at it.
+2. Close OpenOFDM and PC Display, and turn off Wi-Fi, hotspot and Screen Cast on the goggles.
+3. Open *Select Aircraft* and choose **KOOKABURRA**.
+4. The first time, press the VTX's bind button when the goggles say *Looking for your VTX*. They remember it from then on.
+5. Press the joystick for VTX power, power bypass and goggle power. BACK ends it.
 
-The menu entry is loaded into the goggles' memory. If the normal radio does not come back afterwards, restart the goggles.
+If the normal radio does not come back afterwards, restart the goggles.
 
-**Stop and remove** in the app ends whatever is running, returns the radio to normal and deletes the helper's files.
+### Reporting a test
 
-### Logs
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself.
 
-The helper saves `Kookaburra logs.zip` in `Kookaburra recordings` in your user folder. Nothing is uploaded. Attach that file when you report a problem.
+### The Windows helper
+
+`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. There is no download, so build it first (see Building).
 
 ## This software transmits
 
-The goggles' Wi-Fi chip sends on 5.8 GHz to keep the VTX running. Check that this is allowed where you are, and only use it with your own VTX.
+The goggles' Wi-Fi chip sends on 5.8 GHz to keep the VTX running. Goggle power starts on low. Higher settings reach further, but **may not be allowed where you are**: check your local rules before you choose one. Only use it with your own VTX.
 
 ## Building
 
-Needs Linux or WSL with Go, `g++`, `gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu`, `curl` and Zig (`pip install ziglang`) for the Windows build. `build.sh` downloads the decoder's tables from AVATAR-OPENRF and checks them.
+Needs Linux or WSL with Go, `g++`, `gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu` and Zig (`pip install ziglang`) for the Windows build. For the tinkerglass mod, see `mod/README.md`.
 
 ```sh
 ./build.sh
@@ -101,6 +113,7 @@ test/run.sh   # needs numpy; ffmpeg enables the video test
 | `src/`, `third_party/` | `kooka-core`: decoder, live picture and the calls to the VTX |
 | `rx/` | `kooka-rx`: takes the samples from the goggles' radio |
 | `chip/` | the small program that runs on the goggles' Wi-Fi chip |
+| `mod.json`, `mod/`, `assets/` | the tinkerglass mod |
 | `menu/` | the menu entry, its messages and the full-screen add-on |
 | `app/` | the Windows helper |
 | `*.sh` | the scripts that run on the goggles |
@@ -131,8 +144,8 @@ Copyright (C) 2026 the Kookaburra FPV contributors, and the authors credited abo
 
 **Kookaburra's own code is GPL-2.0-only**, see `LICENSE`: the decoder, the live picture, the Wi-Fi chip program, the goggles' scripts and the Windows helper.
 
-Two folders are **AGPL-3.0-or-later**, see the `LICENSE` in each: `rx/` and `menu/`. They hold separate programs that contain code from tinkerglass and OpenOFDM, so they have to keep that licence. `test/kookaburra.test.ts` runs inside tinkerglass's own tests and has the same licence.
+Two folders are **AGPL-3.0-or-later**, see the `LICENSE` in each: `rx/` and `menu/`. They hold separate programs and the menu row, which contain code from tinkerglass and OpenOFDM, so they have to keep that licence. `test/kookaburra.test.ts` runs inside tinkerglass's own tests and has the same licence.
 
-Every source file names its licence at the top, except files taken over unchanged from tinkerglass and OpenOFDM. The OSD font is MIT. The decoder's tables (`tables.bin`) are not in this repository: `build.sh` downloads them, and `third_party/AVATAR-OPENRX-NOTICES.md` says where they come from and on what terms.
+Every source file names its licence at the top, except files taken over unchanged from tinkerglass and OpenOFDM. The OSD font is MIT. The decoder's tables are calculated in `third_party/tables.h`, from the published WiMAX code, three shift registers and the bit order in AVATAR-OPENRX's GPL source, which builds on MH1412's research.
 
 Independent and unofficial. Not connected with any goggle or VTX manufacturer.

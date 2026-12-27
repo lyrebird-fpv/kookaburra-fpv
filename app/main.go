@@ -34,8 +34,6 @@ var page []byte
 //go:embed files/kooka-core-goggles
 var gogglesBin []byte
 
-//go:embed files/tables.bin
-var tables []byte
 
 //go:embed files/capture.sh
 var captureSh []byte
@@ -250,7 +248,7 @@ func (a *App) unpack() error {
 	if err := os.MkdirAll(a.dir, 0o755); err != nil {
 		return err
 	}
-	all := map[string][]byte{decoderName: decoderBin, "kooka-core-goggles": gogglesBin, "kooka-rx": rxBin, "tables.bin": tables, "capture.sh": captureSh, "remove.sh": removeSh, "show.sh": showSh, "usb.sh": usbSh, "wifi.sh": wifiSh}
+	all := map[string][]byte{decoderName: decoderBin, "kooka-core-goggles": gogglesBin, "kooka-rx": rxBin, "capture.sh": captureSh, "remove.sh": removeSh, "show.sh": showSh, "usb.sh": usbSh, "wifi.sh": wifiSh}
 	l, err := menuFiles.ReadDir("files")
 	if err != nil {
 		return err
@@ -593,7 +591,7 @@ func (a *App) real(s State, recs []string) error {
 		return errors.New("none of your recordings has WS video in it that can be read")
 	}
 	a.phase("Copying it to the goggles")
-	for _, f := range [][2]string{{"kooka-core-goggles", "kooka-core"}, {"tables.bin", "tables.bin"}, {"speed.iqp", "kooka-speed.iqp"}} {
+	for _, f := range [][2]string{{"kooka-core-goggles", "kooka-core"}, {"speed.iqp", "kooka-speed.iqp"}} {
 		if err := a.push(s, f[0], f[1]); err != nil {
 			return err
 		}
@@ -755,7 +753,7 @@ func (a *App) bench(s State) error {
 		return fmt.Errorf("the goggles have only %d MB of memory free and the test wants 75 MB. Restart them, open no mod, and try again", free/1000)
 	}
 	a.phase("Copying the test to the goggles")
-	for _, f := range [][2]string{{"kooka-core-goggles", "kooka-core"}, {"tables.bin", "tables.bin"}} {
+	for _, f := range [][2]string{{"kooka-core-goggles", "kooka-core"}} {
 		if err := a.adb(s, 2*time.Minute, none, "push", filepath.Join(a.dir, f[0]), remote+"/"+f[1]); err != nil {
 			return err
 		}
@@ -1038,7 +1036,7 @@ func (a *App) watch(id string, bind bool) func(State) error {
 			return err
 		}
 		a.phase("Copying the live receiver to the goggles")
-		for _, f := range [][2]string{{"capture.sh", "kooka-capture.sh"}, {"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"tables.bin", "tables.bin"}, {"menu-notes.bin", "notes.bin"}, {"kooka-rx", "kooka-rx"}} {
+		for _, f := range [][2]string{{"capture.sh", "kooka-capture.sh"}, {"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"menu-notes.bin", "notes.bin"}, {"kooka-rx", "kooka-rx"}} {
 			if err := a.push(s, f[0], f[1]); err != nil {
 				return err
 			}
@@ -1114,7 +1112,7 @@ func (a *App) entry(show string) func(State) error {
 	return func(s State) error {
 		a.set(func(s *State) { s.Cleaned = false })
 		a.phase("Copying the menu entry to the goggles")
-		for _, f := range [][2]string{{"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"tables.bin", "tables.bin"}, {"kooka-rx", "kooka-rx"}, {"menu-start.sh", "kooka-start.sh"}, {"menu-font.bin", "kooka-font.bin"}, {"menu-notes.bin", "kooka-notes.bin"}, {"menu-row.so", "kooka-row.so"}, {"menu-wide.so", "kooka-wide.so"}, {"menu-tile.rgba", "kooka-tile.rgba"}, {"menu-mod.json", "kooka-mod.json"}, {"menu-launch.sh", "kooka-launch.sh"}, {"menu-add.sh", "kooka-add.sh"}} {
+		for _, f := range [][2]string{{"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"kooka-rx", "kooka-rx"}, {"menu-start.sh", "kooka-start.sh"}, {"menu-font.bin", "kooka-font.bin"}, {"menu-notes.bin", "kooka-notes.bin"}, {"menu-row.so", "kooka-row.so"}, {"menu-wide.so", "kooka-wide.so"}, {"menu-tile.rgba", "kooka-tile.rgba"}, {"menu-mod.json", "kooka-mod.json"}, {"menu-launch.sh", "kooka-launch.sh"}, {"menu-add.sh", "kooka-add.sh"}} {
 			if err := a.push(s, f[0], f[1]); err != nil {
 				return err
 			}

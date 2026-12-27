@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Builds the tinkerglass mod. A tag such as v0.34.0, the same as "version" in mod.json, also makes a release out of it.
+name: Mod
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  assets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+      - run: sh mod/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: assets
+          path: out/assets/programs.kpk
+          if-no-files-found: error
+  build:
+    needs: assets
+    if: github.ref_type != 'tag'
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@f42ea8670afaf4c8f49b584ff5406ca27c89890d
+    with:
+      assets-artifact: assets
+  release:
+    needs: assets
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@f42ea8670afaf4c8f49b584ff5406ca27c89890d
+    with:
+      assets-artifact: assets

@@ -158,12 +158,12 @@ func main() {
 		case strings.Contains(s, "kooka-show.sh"):
 			fmt.Println("1508 of them\nSHOWN 1500 of 1508 pictures, 99.6 a second, 8 dropped; decoder 6.0 ms, from received to shown 14.2 ms on average, 31.0 at worst\nthe display said:\n123 hwdec: fake")
 		case strings.Contains(s, " speed "):
-			c := exec.Command(os.Getenv("FAKE_DECODER"), "-t", filepath.Join(d, "tables.bin"), "speed", filepath.Join(d, "kooka-speed.iqp"), "-r", "2", "-O", off(s))
+			c := exec.Command(os.Getenv("FAKE_DECODER"), "speed", filepath.Join(d, "kooka-speed.iqp"), "-r", "2", "-O", off(s))
 			c.Stdout, c.Stderr = os.Stdout, os.Stderr
 			_ = c.Run()
 		case strings.Contains(s, "kooka-remove.sh"):
 			fs, _ := filepath.Glob(filepath.Join(d, "kooka*"))
-			for _, f := range append(fs, filepath.Join(d, "tables.bin")) {
+			for _, f := range fs {
 				_ = os.Remove(f)
 			}
 			fmt.Println("all removed")

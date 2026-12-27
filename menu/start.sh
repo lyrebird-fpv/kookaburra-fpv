@@ -3,7 +3,7 @@
 # KOOKABURRA in the goggles' Select Aircraft menu: tinkerglass's core.menu starts this. The live picture (wifi.sh watch-both) without a PC, until BACK, or until no VTX was there for 10 minutes.
 # If it does not work, a message says so in the goggles for 8 seconds. What happened is in kooka-menu.log, .1, .2, .3 for the helper.
 trap '' HUP PIPE
-B=${0%/*}; D=${KOOKA_DIR:-/data/local/tmp}; M=${KOOKA_MEM:-/dev}; L=$D/kooka-menu.log; P=$D/kooka-wifi.pid; W=$M/kooka-menu.wait; K=$M/kooka-menu.pid
+B=${0%/*}; KEEP=${KOOKA_KEEP:-$B}; D=${KOOKA_DIR:-/data/local/tmp}; M=${KOOKA_MEM:-/dev}; L=$D/kooka-menu.log; P=$D/kooka-wifi.pid; W=$M/kooka-menu.wait; K=$M/kooka-menu.pid
 PATH=/system/bin:/vendor/bin:/sbin:$PATH; export PATH; unset TG_MOD_ID TG_RUN_DIR TG_DATA_DIR TG_CONFIG_FILE TG_RUN_ROOT TG_LAUNCHED_BY LD_PRELOAD
 alive() { [ -f "$1" ] && read N _ <"$1" && [ -n "$N" ] && [ "$N" != $$ ] && grep -qE "kooka-wifi|kookaburra" "/proc/$N/cmdline" 2>/dev/null; }
 alive "$K" && read _ T <"$K" && [ $(($(date +%s)-${T:-0})) -lt 5 ] && exit 0      # pressed twice in a row
@@ -13,7 +13,12 @@ rm -f "$W"; { alive "$P" || alive "$K"; } && exit 0
 echo "$$ $(date +%s)" >"$K"; trap 'rm -f "$K"' EXIT              # until the message at the end is gone as well
 [ ! -f "$D/kooka-now.log" ] || { { echo "-- cut off: what it had said until then"; cat "$D/kooka-now.log"; } >>"$L"; rm -f "$D/kooka-now.log"; }
 for i in 2 1; do [ ! -f "$L.$i" ] || mv -f "$L.$i" "$L.$((i+1))"; done; [ ! -f "$L" ] || mv -f "$L" "$L.1"; rm -f "$D/kooka-stop"
-ID=; read ID <"$B/vtx" 2>/dev/null; ID=${ID:--}; { date; echo "from the goggles' menu, VTX $ID"; grep -E "Cpus_allowed_list|Groups|Seccomp" /proc/self/status; cat /proc/self/cgroup; grep -E "MemAvail" /proc/meminfo; cat /proc/loadavg; } >"$L" 2>&1
+# As a mod, nobody has tested the full-screen add-on on these goggles yet: once for each version. It tests itself, on memory of its own, without the radio or the panel.
+if [ -n "$KOOKA_KEEP" ] && [ "$(cat "$KEEP/wide-for" 2>/dev/null)" != "$KOOKA_PACK_ID" ]; then
+  rm -f "$KEEP/wide-ok"; timeout 20 sh -c 'KOOKA_WIDE_TEST=1 LD_PRELOAD=$1 exec "$0" -h' "${KOOKA_BRIDGE:-/vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge}" "$B/wide.so" >"$D/kooka-wide-test" 2>&1
+  US=$(sed -n 's/^wide-test: \([0-9]*\) us a picture.* 0 of [0-9]* places wrong.*/\1/p' "$D/kooka-wide-test"); [ -z "$US" ] || [ "$US" -ge 9000 ] || : >"$KEEP/wide-ok"; echo "$KOOKA_PACK_ID" >"$KEEP/wide-for"
+fi
+ID=; read ID <"$KEEP/vtx" 2>/dev/null; ID=${ID:--}; { date; echo "from the goggles' menu, VTX $ID"; grep -E "Cpus_allowed_list|Groups|Seccomp" /proc/self/status; cat /proc/self/cgroup; grep -E "MemAvail" /proc/meminfo; cat /proc/loadavg; [ -z "$KOOKA_KEEP" ] || { echo "mod $KOOKA_PACK_ID, firmware $(getprop ro.build.version.incremental)"; head -n 6 "$D/kooka-wide-test" 2>/dev/null | cut -c1-200; }; } >"$L" 2>&1
 KOOKA_MENU=1 KOOKA_BIN=$B ${KOOKA_SH:-sh} "$B/kooka-wifi.sh" watch-both "$ID" >>"$L" 2>&1; R=$?
 echo "ended: $R: $(tr '\n' ';' <"$D/kooka-wifi-result")" >>"$L"; cat "$D/kooka-wifi.log" >>"$L" 2>/dev/null
 [ $R = 0 ] && exit 0

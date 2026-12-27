@@ -1,0 +1,34 @@
+name: Test report
+description: Tell us how it went, good or bad
+labels: [test]
+body:
+  - type: markdown
+    attributes:
+      value: "Bench tests only, props off, and a fan on the VTX."
+  - type: input
+    id: version
+    attributes: { label: Kookaburra version, placeholder: "0.34.0" }
+    validations: { required: true }
+  - type: input
+    id: vtx
+    attributes: { label: VTX model and its firmware, placeholder: "WS V2 1S, firmware ..." }
+    validations: { required: true }
+  - type: input
+    id: goggles
+    attributes: { label: Goggles firmware and tinkerglass version, placeholder: "01.00.1600, tinkerglass 0.5" }
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far did it get?
+      options: [No KOOKABURRA in Select Aircraft, It did not start, It did not find the VTX, It connected but showed no picture, Picture with problems, It worked]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: "What happened?", description: "Distance, walls, goggle power, VTX power, how long it ran, any message in the goggles." }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "On the tinkerglass page, make a diagnostics file under Diagnostics. Attach only session.log from its tinkerglass/run/kookaburra folder, right after the test. It holds your VTX's ID: replace that if you would rather not share it."

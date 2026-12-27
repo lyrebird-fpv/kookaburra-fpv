@@ -10,7 +10,7 @@ const sleep = (ms: number) => new Promise((f) => setTimeout(f, ms));
 function add(r: Root, id = "1234abcd", env = {}) {
   const d = join(r.dir, "tmp"); mkdirSync(d, { recursive: true }); mkdirSync(join(r.dir, "sbin"), { recursive: true });
   const put = (f: string, n: string) => { copyFileSync(join(A, f), join(d, n)); };
-  put("menu/add.sh", "kooka-add.sh"); put("menu/start.sh", "kooka-start.sh"); put("wifi.sh", "kooka-wifi.sh"); put("bin/kooka-core-goggles", "kooka-core"); put("bin/kooka-rx", "kooka-rx"); put("bin/tables.bin", "tables.bin"); put("menu/notes.bin", "kooka-notes.bin"); put("menu/font.bin", "kooka-font.bin"); put("menu/kookaburra.so", "kooka-row.so"); put("menu/tile.rgba", "kooka-tile.rgba"); put("menu/wide.so", "kooka-wide.so"); put("menu/launch.sh", "kooka-launch.sh"); put("menu/mod.json", "kooka-mod.json");
+  put("menu/add.sh", "kooka-add.sh"); put("menu/start.sh", "kooka-start.sh"); put("wifi.sh", "kooka-wifi.sh"); put("bin/kooka-core-goggles", "kooka-core"); put("bin/kooka-rx", "kooka-rx"); put("menu/notes.bin", "kooka-notes.bin"); put("menu/font.bin", "kooka-font.bin"); put("menu/kookaburra.so", "kooka-row.so"); put("assets/tile.rgba", "kooka-tile.rgba"); put("menu/wide.so", "kooka-wide.so"); put("menu/launch.sh", "kooka-launch.sh"); put("menu/mod.json", "kooka-mod.json");
   writeFileSync(join(r.dir, "sbin/getprop"), "#!/bin/sh\necho ${FW:-38460}\n"); chmodSync(join(r.dir, "sbin/getprop"), 0o755);
   const p = spawnSync("mksh", [join(d, "kooka-add.sh"), id], { env: { ...r.env, KOOKA_DIR: d, KOOKA_TGD: TGD, KOOKA_WAIT: "15", PATH: join(r.dir, "sbin") + ":" + process.env.PATH, ...env }, encoding: "utf8" }); return { code: p.status, out: p.stdout + p.stderr };
 }

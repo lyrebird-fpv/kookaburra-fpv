@@ -22,11 +22,12 @@ iwnpi
 # Build output
 /bin/
 /app/files/
+/out/
 *.exe
 !/Kookaburra-Helper.exe
 *.pdb
 
-# Fetched or made by build.sh
-/third_party/tables.bin
+# Fetched or made by the build scripts
+/assets/programs.kpk
 /menu/*.so
 __pycache__/
