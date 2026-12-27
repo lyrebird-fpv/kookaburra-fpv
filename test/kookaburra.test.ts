@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, chmodSync, existsSync, readdirSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { TGD, describe, test, makeRoot, stage, sessions, type Root } from "./tgd.fixture.ts";
+import { TGD, describe, test, makeRoot, stage, sessions, session, tgd, exited, killUi, type Root } from "./tgd.fixture.ts";
 const A = process.env.KOOKABURRA!;   // the folder of kooka-core; this file goes into tinkerglass's device/runtime/tgd/test
 const run = (r: Root, a: string[]) => { const p = spawnSync(TGD, a, { env: r.env, encoding: "utf8" }); return { code: p.status, out: p.stdout + p.stderr }; };
 const sleep = (ms: number) => new Promise((f) => setTimeout(f, ms));
@@ -26,7 +26,7 @@ const cur = (r: Root) => readlinkSync(join(r.dir, "vendor/tinkerglass/current"))
 describe("kookaburra", () => {
   for (const ram of [true, false]) test(ram ? "next to a RAM try" : "next to a real install", async () => {
     const r = await begin(ram); const old = cur(r); const a = add(r); assert.equal(a.code, 0, a.out); console.log(a.out);
-    assert.match(a.out, /kookaburra: added/); assert.match(a.out, /full screen: on \(4100 us/); assert.ok(existsSync(join(r.dir, "tmp/kooka-app/wide-ok"))); assert.notEqual(cur(r), old); const s = run(r, ["status"]).out; assert.match(s, /ram: yes/); assert.match(s, /kookaburra 0\.33\.0/); assert.match(s, new RegExp(", healthy, dir " + cur(r)));
+    assert.match(a.out, /kookaburra: added/); assert.match(a.out, /full screen: on \(4100 us/); assert.ok(existsSync(join(r.dir, "tmp/kooka-app/wide-ok"))); assert.notEqual(cur(r), old); const s = run(r, ["status"]).out; assert.match(s, /ram: yes/); assert.match(s, /kookaburra 0\.35\.0/); assert.match(s, new RegExp(", healthy, dir " + cur(r)));
     assert.match(file(r, "menu"), /^kookaburra\.0\t212\tKookaburra\t.*\t\tmods\/kookaburra\/bin\/kookaburra\t$/m); assert.match(file(r, "menu"), /^open_ofdm\.0/m); assert.equal(readFileSync(join(r.dir, "tmp/kooka-app/vtx"), "utf8"), "1234abcd\n"); assert.match(file(r, "mods/kookaburra/bin/kookaburra"), /exec/); JSON.parse(file(r, "manifests/kookaburra.json"));
     assert.match(readFileSync(join(r.dir, "ui.log"), "utf8").trim().split("\n").filter((l) => /start/.test(l)).pop()!, /mods\/kookaburra\/kookaburra\.so/); assert.ok(!existsSync(join(r.dir, "data/tinkerglass/stage-kooka"))); console.log(readdirSync(join(r.dir, "vendor/tinkerglass")), readdirSync(join(r.dir, "data/tinkerglass")));
     const b = add(r); assert.equal(b.code, 0, b.out); assert.match(b.out, /added/);           // once more: nothing to do
@@ -40,4 +40,23 @@ describe("kookaburra", () => {
   test("a menu that does not come back", async () => {
     const r = await begin(true); writeFileSync(join(r.dir, "ui.mode"), "crash"); const a = add(r); console.log(a.out.slice(-600)); assert.equal(a.code, 1); assert.match(a.out, /did not come back in time/); assert.ok(!existsSync(join(r.dir, "vendor/tinkerglass/current")));
   });
+  // The mod itself (mod.json), kept after a restart, and taken off again
+  const mod = () => { const row = readFileSync(join(A, "menu/kookaburra.so")), b = base().map((f) => f.path === "menu" ? { ...f, data: f.data + "kookaburra.0\t212\tKookaburra\tLive\t\tmods/kookaburra/bin/kookaburra\t\n" } : f);
+    return b.concat([{ path: "mods/kookaburra/kookaburra.so", data: row }, { path: "mods/kookaburra/bin/kookaburra", data: "x" }, { path: "mods/kookaburra/assets/programs.kpk", data: readFileSync(join(A, "out/assets/programs.kpk")) }, { path: "mods/kookaburra/assets/tile.rgba", data: readFileSync(join(A, "assets/tile.rgba")) }, { path: "manifests/kookaburra.json", data: readFileSync(join(A, "mod.json")) }] as never); };
+  const put = (r: Root, files: ReturnType<typeof base>, ours: boolean, ram: boolean) => { const st = stage(r, { version: "0.5.0", files }); index(r, st); if (ours) { const p = join(r.dir, st, "index"); writeFileSync(p, readFileSync(p, "utf8") + "preload mods/kookaburra/kookaburra.so\nmod kookaburra 0.35.0 mod\ndir kookaburra\n"); } const c = run(r, ["commit", st, ...(ram ? ["--ram"] : [])]); assert.equal(c.code, 0, c.out); };
+  const healthy = async (r: Root) => { for (let i = 0; i < 100 && !/, healthy,/.test(run(r, ["status"]).out); i++) await sleep(100); assert.match(run(r, ["status"]).out, /, healthy,/); };
+  const loaded = (r: Root) => /kookaburra\.so/.test(readFileSync(join(r.dir, "ui.log"), "utf8").trim().split("\n").filter((l) => /start/.test(l)).pop()!);
+  const restart = async (r: Root) => { run(r, ["stop"]); writeFileSync(join(r.dir, "ui.log"), ""); const c = session(r, "boot"); return c; };
+  test("kept after a restart, then removed", async () => {
+    const r = makeRoot(); put(r, mod(), true, false); assert.equal(run(r, ["arm"]).code, 0);
+    for (let n = 0; n < 2; n++) { await restart(r); await healthy(r); assert.ok(loaded(r)); assert.match(run(r, ["status"]).out, /kookaburra 0\.35\.0/); }      // two restarts
+    const d = join(r.dir, "data/tinkerglass/data/kookaburra"), l = join(r.dir, "data/tinkerglass/run/kookaburra"); for (const x of [d, l]) mkdirSync(x, { recursive: true }); writeFileSync(join(d, "vtx"), "1234abcd\n"); writeFileSync(join(l, "session.log"), "x");
+    put(r, base(), false, false); await restart(r); await healthy(r); assert.ok(!loaded(r)); assert.ok(!existsSync(join(r.dir, "vendor/tinkerglass/current/mods/kookaburra"))); assert.doesNotMatch(run(r, ["status"]).out, /kookaburra/); assert.doesNotMatch(file(r, "menu"), /kookaburra/);
+    run(r, ["finalize"]); console.log("versions left:", readdirSync(join(r.dir, "vendor/tinkerglass")), "our data stays:", existsSync(join(d, "vtx")), existsSync(join(l, "session.log")));
+    const u = run(r, ["uninstall", "--purge"]); assert.equal(u.code, 0, u.out); assert.ok(!existsSync(join(r.dir, "vendor/tinkerglass"))); assert.ok(!existsSync(join(r.dir, "data/tinkerglass"))); });
+  test("a try is gone after a restart", async () => {
+    const r = makeRoot(); put(r, base(), false, false); const old = cur(r); assert.equal(run(r, ["arm"]).code, 0); put(r, mod(), true, true); assert.match(run(r, ["status"]).out, /ram: yes/); assert.match(run(r, ["status"]).out, /kookaburra/);
+    run(r, ["leave-ram"]); assert.equal(cur(r), old); await restart(r); await healthy(r); assert.ok(!loaded(r)); });
+  test("kept, but the goggles' menu crashes with it", async () => {
+    const r = makeRoot(); put(r, mod(), true, false); assert.equal(run(r, ["arm"]).code, 0); writeFileSync(join(r.dir, "ui.mode"), "crash"); const c = await restart(r); await exited(c); const s = run(r, ["status"]).out; console.log(s.split("\n").filter((x) => /armed|session|attempt|paused|crash|suspect/i.test(x)).join(" | ")); assert.doesNotMatch(s, /, healthy,/); });
 });

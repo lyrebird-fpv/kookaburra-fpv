@@ -75,7 +75,25 @@ The radio program from OpenOFDM 0.2.3 is included, so OpenOFDM itself does not h
 
 1. On the tinkerglass page, turn on **Developer mode** and tick **Show and install untrusted mods**.
 2. Add `https://github.com/lyrebird-fpv/kookaburra-fpv` as a mod repository.
-3. Choose Kookaburra FPV and PC Display, then **Try until restart**. That loads them into memory only: a restart takes them off again.
+3. Choose Kookaburra FPV and PC Display, then **Preview** and **Try until restart**. That loads them into memory only: a restart takes them off again.
+
+### Keeping it after a restart
+
+Only do this once a try has worked on your goggles.
+
+1. Choose the same mods again, press **Preview** and then **Apply this plan** (or **End try and apply this plan**). tinkerglass writes them to the goggles' storage.
+2. Leave tinkerglass's start at power-on switched on. Without it nothing is loaded after a restart.
+
+*Kept after restart* in Kookaburra's menu then says **YES**. A kept Kookaburra only puts its entry into *Select Aircraft* at power-on. It transmits nothing until you open it.
+
+If the goggles' menu does not start properly with it, tinkerglass goes back to the normal one by itself. You can also tap BACK repeatedly while the goggles start, which skips tinkerglass for that start.
+
+### Removing it
+
+1. **Your data:** open KOOKABURRA with a VTX connected, press the joystick, set *Saved data* to **Delete on exit** and press OK twice, then BACK. That deletes the VTX's ID, the settings and the logs. Save a log that you still need first.
+2. **The mod:** on the tinkerglass page, unselect Kookaburra, press **Preview** and then **Apply this plan**. After a try, a restart does the same.
+
+To take off tinkerglass and all of its mods at once, use its **Uninstall and remove settings**.
 
 ## Using it
 
@@ -83,7 +101,7 @@ The radio program from OpenOFDM 0.2.3 is included, so OpenOFDM itself does not h
 2. Close OpenOFDM and PC Display, and turn off Wi-Fi, hotspot and Screen Cast on the goggles.
 3. Open *Select Aircraft* and choose **KOOKABURRA**.
 4. The first time, press the VTX's bind button when the goggles say *Looking for your VTX*. They remember it from then on.
-5. Press the joystick for VTX power, power bypass and goggle power. BACK ends it.
+5. Press the joystick for VTX power, power bypass, goggle power and saved data. BACK ends it.
 
 If the normal radio does not come back afterwards, restart the goggles.
 

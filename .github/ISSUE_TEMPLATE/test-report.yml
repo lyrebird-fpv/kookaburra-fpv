@@ -7,7 +7,7 @@ body:
       value: "Bench tests only, props off, and a fan on the VTX."
   - type: input
     id: version
-    attributes: { label: Kookaburra version, placeholder: "0.34.0" }
+    attributes: { label: Kookaburra version, placeholder: "0.35.0" }
     validations: { required: true }
   - type: input
     id: vtx
