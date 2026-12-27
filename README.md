@@ -8,6 +8,8 @@ It adds a **KOOKABURRA** entry to the goggles' *Select Aircraft* list. Pick it a
 
 Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent and unofficial interoperability project, not affiliated with or endorsed by any manufacturer.
 
+**Questions, testing and news: [join the Discord](https://discord.gg/A6nutuyaA).**
+
 > [!WARNING]
 > **Experimental: do not fly with this. Use it at your own risk.**
 > - The longest live picture so far lasted about 64 seconds.
@@ -87,7 +89,7 @@ If the normal radio does not come back afterwards, restart the goggles.
 
 ### Reporting a test
 
-Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself.
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
 
 ### The Windows helper
 
