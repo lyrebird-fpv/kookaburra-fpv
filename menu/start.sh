@@ -1,0 +1,22 @@
+#!/system/bin/sh
+# KOOKABURRA in the goggles' Select Aircraft menu: tinkerglass's core.menu starts this. The live picture (wifi.sh watch-both) without a PC, until BACK, or until no VTX was there for 10 minutes.
+# If it does not work, a message says so in the goggles for 8 seconds. What happened is in kooka-menu.log, .1, .2, .3 for the helper.
+trap '' HUP PIPE
+B=${0%/*}; D=${KOOKA_DIR:-/data/local/tmp}; M=${KOOKA_MEM:-/dev}; L=$D/kooka-menu.log; P=$D/kooka-wifi.pid; W=$M/kooka-menu.wait; K=$M/kooka-menu.pid
+PATH=/system/bin:/vendor/bin:/sbin:$PATH; export PATH; unset TG_MOD_ID TG_RUN_DIR TG_DATA_DIR TG_CONFIG_FILE TG_RUN_ROOT TG_LAUNCHED_BY LD_PRELOAD
+alive() { [ -f "$1" ] && read N _ <"$1" && [ -n "$N" ] && [ "$N" != $$ ] && grep -qE "kooka-wifi|kookaburra" "/proc/$N/cmdline" 2>/dev/null; }
+alive "$K" && read _ T <"$K" && [ $(($(date +%s)-${T:-0})) -lt 5 ] && exit 0      # pressed twice in a row
+alive "$W" && exit 0                                    # pressed twice: one waits already
+echo $$ >"$W"; i=0; while { alive "$P" || alive "$K" || [ -n "$(pidof pcdisplay_bridge)" ]; } && [ $i -lt 45 ]; do sleep 1; i=$((i+1)); done      # the one before is still tidying up
+rm -f "$W"; { alive "$P" || alive "$K"; } && exit 0
+echo "$$ $(date +%s)" >"$K"; trap 'rm -f "$K"' EXIT              # until the message at the end is gone as well
+[ ! -f "$D/kooka-now.log" ] || { { echo "-- cut off: what it had said until then"; cat "$D/kooka-now.log"; } >>"$L"; rm -f "$D/kooka-now.log"; }
+for i in 2 1; do [ ! -f "$L.$i" ] || mv -f "$L.$i" "$L.$((i+1))"; done; [ ! -f "$L" ] || mv -f "$L" "$L.1"; rm -f "$D/kooka-stop"
+ID=; read ID <"$B/vtx" 2>/dev/null; ID=${ID:--}; { date; echo "from the goggles' menu, VTX $ID"; grep -E "Cpus_allowed_list|Groups|Seccomp" /proc/self/status; cat /proc/self/cgroup; grep -E "MemAvail" /proc/meminfo; cat /proc/loadavg; } >"$L" 2>&1
+KOOKA_MENU=1 KOOKA_BIN=$B ${KOOKA_SH:-sh} "$B/kooka-wifi.sh" watch-both "$ID" >>"$L" 2>&1; R=$?
+echo "ended: $R: $(tr '\n' ';' <"$D/kooka-wifi-result")" >>"$L"; cat "$D/kooka-wifi.log" >>"$L" 2>/dev/null
+[ $R = 0 ] && exit 0
+F=$(sed -n 's/^failed: //p' "$D/kooka-wifi-result" | head -n 1); case "$F" in stopped*) exit 0;; *"their Wi-Fi"*) F=wifi;; *"is open on the goggles"*) F=busy;; *"memory free"*) F=memory;; *) F=fail; ! grep -q "^restart needed" "$D/kooka-wifi.log" || F=restart;; esac
+"${KOOKA_BRIDGE:-/vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge}" -1 -H -b -s 1280x720 -p 5599 -l "$M/kooka-bridge.log" $KOOKA_BRIDGE_ARGS & BP=$!
+KOOKA_NOTES=$B/notes.bin "$B/kooka-core" note $F -p 5599 >>"$L" 2>&1
+i=0; while kill -0 $BP 2>/dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done; kill -TERM $BP 2>/dev/null; rm -f "$M/kooka-bridge.log"; echo "message: $F" >>"$L"

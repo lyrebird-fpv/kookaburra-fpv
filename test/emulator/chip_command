@@ -1,0 +1,6 @@
+#!/bin/sh
+W=${KOOKA_WORK:-/tmp/kooka-work}
+echo "$(date +%s.%N | cut -c1-14) $*" >>$W/calls; shift; sleep 0.02
+[ "$BAD" = "$1" ] && { echo "ret: status -1 :end"; exit 0; }
+[ "$HANG" = "$1" ] && sleep 60
+[ "$1" = set_channel ] && echo $3 >$W/mid; case $1 in get_channel) echo "ret: primary_channel:${CH:-161},center_channel:$(cat $W/mid) :end";; tx_start) echo 1 >$W/sending; echo "ret: status 0 :end";; tx_stop) rm -f $W/sending; echo "ret: status 0 :end";; *) echo "ret: status 0 :end";; esac

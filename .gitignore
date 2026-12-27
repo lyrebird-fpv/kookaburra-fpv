@@ -1,0 +1,32 @@
+# Raw radio recordings and decoded video
+*.iqp
+*.hevc
+
+# Logs and reports from the helper
+Kookaburra recordings/
+Kookaburra logs*.zip
+goggles.txt
+report.txt
+steps.txt
+
+# Files copied from the goggles: not ours to share
+/wifi/
+wifi-chip-*.bin
+*.ko
+wcnmodem.bin
+wifi_board_*.ini
+libengpc_adapt.so
+dji_engpc
+iwnpi
+
+# Build output
+/bin/
+/app/files/
+*.exe
+!/Kookaburra-Helper.exe
+*.pdb
+
+# Fetched or made by build.sh
+/third_party/tables.bin
+/menu/*.so
+__pycache__/

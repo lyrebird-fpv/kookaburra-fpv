@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kookaburra logo: a kookaburra's head whose dark eye stripe is a pair of goggles">
+  <defs><clipPath id="badge"><circle cx="256" cy="256" r="240"/></clipPath></defs>
+  <circle cx="256" cy="256" r="240" fill="#F4AE3D"/>
+  <g clip-path="url(#badge)"><g transform="translate(-4 -4) scale(1.0)">
+    <!-- body, wing with the blue flecks -->
+    <path d="M40 560 C36 430 70 372 128 338 L292 338 C318 392 322 450 316 520 Z" fill="#F6EBD7"/>
+    <path d="M20 520 C22 440 62 378 134 346 C176 392 194 456 190 520 Z" fill="#5B3A29"/>
+    <path d="M112 412 l34 -24 l12 15 l-35 25 Z M128 446 l34 -24 l11 16 l-35 25 Z" fill="#36B5C4"/>
+    <!-- head -->
+    <path d="M92 262 C84 168 150 104 232 104 C300 104 338 146 342 206 L342 288 C330 344 276 374 212 372 C140 370 98 326 92 262 Z" fill="#F6EBD7"/>
+    <!-- crown, swept back into three feathers -->
+    <path d="M338 176 C322 128 284 104 232 104 C170 104 122 134 102 184 L50 176 L88 206 L42 218 L90 234 C150 200 236 184 338 176 Z" fill="#5B3A29"/>
+    <!-- beak: open, laughing -->
+    <path d="M330 206 C390 198 446 212 486 246 C438 258 388 264 330 264 Z" fill="#1D2426"/>
+    <path d="M330 280 C372 282 410 292 440 318 C402 326 362 322 326 306 Z" fill="#FFF7E8"/>
+    <path d="M326 264 C360 264 380 263 398 262 C384 274 362 281 326 282 Z" fill="#C8463C"/>
+    <!-- goggles: the eye stripe -->
+    <path d="M90 236 L222 216 L222 262 L94 276 C91 262 90 250 90 236 Z" fill="#1D2426"/>
+    <rect x="206" y="188" width="140" height="98" rx="26" fill="#1D2426"/>
+    <rect x="226" y="206" width="104" height="62" rx="16" fill="#36B5C4"/>
+    <path d="M242 206 H276 L246 268 H242 A16 16 0 0 1 226 252 V222 A16 16 0 0 1 242 206 Z" fill="#8FE0E6"/>
+  </g></g>
+  <!-- the laugh is the signal -->
+  <g fill="none" stroke="#12363B" stroke-width="15" stroke-linecap="round">
+    <path d="M398 156 A72 72 0 0 1 434 184"/>
+    <path d="M392 112 A118 118 0 0 1 458 158"/>
+  </g>
+</svg>
