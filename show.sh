@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles: shows kooka-show.hevc through tinkerglass's own PC Display, which gives the screen back when it ends.
 trap '' HUP PIPE
 D=${KOOKA_DIR:-/data/local/tmp}; V=$D/kooka-show.hevc; P=$D/kooka-show.pid; M=${KOOKA_MEM:-/dev}/kooka-bridge.log

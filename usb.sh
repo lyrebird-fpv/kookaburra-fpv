@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles, on its own while the cable is out: writes down which USB devices the goggles see. It only reads; it changes nothing about the port.
 trap '' HUP PIPE
 D=${KOOKA_DIR:-/data/local/tmp}; L=$D/kooka-usb.log; X=$D/kooka-stop; S=${KOOKA_SYS:-/sys}; T=${1:-240}

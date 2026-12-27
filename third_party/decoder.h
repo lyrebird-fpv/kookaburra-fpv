@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// From AVATAR-OPENRX native/avatar/decoder.h, changed for avatar-g3 (shot224, one antenna, a friend for the test signal).
+// From AVATAR-OPENRX native/avatar/decoder.h, changed for Kookaburra (shot224, one antenna, a friend for the test signal).
 // The Avatar link's receiver: 819 us of samples in, video blocks out. From avrx/decoder2.h, made fast enough for a phone:
 // own FFT, 8-bit error correction, and no search for what is already known. Reads the two-antenna layout with a silent second port (what the VTX sends for our own beacons).
 // Each row then carries one stream: pilots on every 18th carrier only, the odd row of a pair conjugated. mix20: video centre minus tuning, in MHz.
@@ -93,13 +93,13 @@ public:
   int lock_shift = 999;  // known integer carrier shift (+-1 is searched); 999: search all
 
   ShotResult shot(const uint64_t *w, int n) { ShotResult R; na = 2; resample(w, n, R.rms); return run(std::move(R)); }
-  // avatar-g3: one antenna already at 22.4 MS/s, centred on the channel. R.sym0 is in 22.4 MS/s samples here.
+  // Kookaburra: one antenna already at 22.4 MS/s, centred on the channel. R.sym0 is in 22.4 MS/s samples here.
   ShotResult shot224(const cf *in, int m) {
     ShotResult R; na = 1; x[0].assign(in, in + m); cf dc = 0; for (auto v : x[0]) dc += v; dc /= float(m);
     double e = 0; for (auto &v : x[0]) { v -= dc; e += std::norm(v); } R.rms[0] = float(std::sqrt(e / m)); if (e <= 0) return R;
     const float g = 1 / R.rms[0]; for (auto &v : x[0]) v *= g; x[1].clear(); R = run(std::move(R)); R.sym0 = R.sym0 * 28 / 25; return R;
   }
-  // avatar-g3: the same for a burst whose place is known: symbol 0 is expected at sample `at` (within +-LOOK), the carrier shift from the last good one.
+  // Kookaburra: the same for a burst whose place is known: symbol 0 is expected at sample `at` (within +-LOOK), the carrier shift from the last good one.
   // Skips the search, which is four fifths of the work. misses counts up when it fails; then shot224 has to find the burst again.
   static constexpr int LOOK = 96;
   bool can_track() const { return misses < 8 && carrier < 1e8; }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 // The VTX's first answer (BPSK, sent while it only hears searching or bind beacons): one capture at 20 MS/s in, goggles ID and VTX ID out.
 // Format, tests and limits: research notes, s5_reply/REPORT.md; the Python twin is reply.py there. No ID and no carrier offset of a known VTX is built in.
 // Accepted: one-antenna pilot layout, two-antenna layout with a silent second port (V2 1S), two-antenna layout with both ports on (Alamouti).

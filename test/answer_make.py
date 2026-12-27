@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # A recording of the VTX test as it should look: our 32 calls in turn (802.11n packets, from test/signal_make.py) and, between them, the answers of a VTX in bind mode as AVATAR-OPENRF's own maker sends them
 # (stream_test -iq bind 30 x.cf32 stream/assets VTX ffffffff).   answer_make.py OUT calls.bin answers.cf32 level_dB snr_dB [n]     level: of the answer against our calls
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /* Made by osd/make.py from DejaVu Sans Bold */
 #define OSD_H 46
 static const char OSD_CH[] = " 0123456789-.:%?<>dmWABCDEFGHIJKLMNOPQRSTUVXYZ";

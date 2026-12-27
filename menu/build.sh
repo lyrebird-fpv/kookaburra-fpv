@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The menu row for the goggles (bionic, ARM64), without the NDK: no C library is linked in, the names are left to the goggles' libc.so and libdl.so.
 # Every name it asks for has to be on the list below: functions that bionic has had since Android 9 or before, with the same meaning and layout as in the headers used here.
 set -e; cd "$(dirname "$0")"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; CC=aarch64-linux-gnu-gcc

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # plays the full-screen add-on and a thumb: counts pictures in the readout's page, presses keys, prints what the menu shows.   keys.py PAGE FIFO "SECONDS:keys ..."   o press, u d l r
 import sys,time,struct,os
 page,fifo,plan=sys.argv[1:4]; C=dict(o=28,u=108,d=103,l=106,r=105); t0=time.time(); todo=sorted((float(a),k) for a,k in (x.split(':') for x in plan.split())); was=None; end=todo[-1][0]+14

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # Makes a recording with Wi-Fi packets in it, to test "kooka-core wifi". Written from the 802.11 standard on its own, not from src/wlan.h.
 import numpy as np, sys, zlib, struct
 from fractions import Fraction

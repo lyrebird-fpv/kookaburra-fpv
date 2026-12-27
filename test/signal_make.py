@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # The packet that carries the goggles' signal, as an 802.11n transmitter with 40 MHz would send it (centre 5795 MHz), recorded at 5805 MHz. Written from the standard, not from src/.
 import sys,numpy as np,zlib,struct; sys.argv0=sys.argv; sys.path.insert(0,__file__.rsplit('/',1)[0])
 from wifi_make import *

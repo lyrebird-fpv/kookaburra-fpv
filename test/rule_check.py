@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # Tests the rule for the chip's scrambler on real recordings: every packet's whole waveform is worked out beforehand from its number and compared with what was on the air.
 # rule_check.py raw.ci16 list.txt packet.bin c0[,c1..]   c: scrambler steps the start is off (0: 37)
 import sys,numpy as np; sys.path.insert(0,__file__.rsplit('/',1)[0]); from signal_make import *; from scipy.signal import resample_poly

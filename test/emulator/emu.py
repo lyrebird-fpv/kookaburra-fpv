@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # The chip's own transmit-repeat code, from the copy of the goggles' memory, run in an emulator.
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from unicorn import *; from unicorn.arm_const import *

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs on the goggles: puts the Kookaburra entry next to the mods that run now, with tinkerglass's own `tgd commit --ram`: a copy of the running version plus the menu's row goes into memory only.
 # Nothing is installed. A restart takes it off, together with everything else that is only being tried. The programs behind it (3 MB) are in the helper's folder, as for the other steps.   kooka-add.sh [VTX-ID or - [WHAT TO SHOW: r the readout, o the flight controller's OSD, - nothing]]
 trap '' HUP PIPE

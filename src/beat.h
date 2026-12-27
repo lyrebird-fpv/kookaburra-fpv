@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Made by chip/build.sh from chip/beat.c.
 #pragma once
 #include <cstdint>

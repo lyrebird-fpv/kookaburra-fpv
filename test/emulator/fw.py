@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import struct,sys,re,os
 from capstone import *
 d=open(os.environ['KOOKA_CHIP']+'/wcnmodem.bin','rb').read(); B=0x100000

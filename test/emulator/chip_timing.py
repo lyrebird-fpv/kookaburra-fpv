@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # The stand-in driver for the timing test: the goggles' own chip software plus the timing program, on a clock of its own. Works out what would be on the air.
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from emu import *
 import socket,time,threading,random

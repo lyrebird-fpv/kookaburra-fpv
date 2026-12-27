@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles: their Wi-Fi chip sends the signal that GX goggles send, inside ordinary Wi-Fi packets on channels 157 and 161 together (40 MHz wide around 5795 MHz),
 # while their main radio records it at 5805 MHz (capture.sh). At a low power setting, for about 3 seconds.
 # This is the only part of the helper that transmits. A small program on the chip sends three packets, then 504 at exact times and then ends by itself (2.6 s), even if this script is killed. It is only in the chip's memory.

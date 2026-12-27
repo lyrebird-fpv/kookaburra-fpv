@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # KOOKABURRA in the goggles' Select Aircraft menu: tinkerglass's core.menu starts this. The live picture (wifi.sh watch-both) without a PC, until BACK, or until no VTX was there for 10 minutes.
 # If it does not work, a message says so in the goggles for 8 seconds. What happened is in kooka-menu.log, .1, .2, .3 for the helper.
 trap '' HUP PIPE

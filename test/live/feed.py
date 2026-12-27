@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import sys,time,struct
 f,pipe,secs=sys.argv[1],sys.argv[2],float(sys.argv[3]); d=open(f,'rb').read(); drop=int(sys.argv[4]) if len(sys.argv)>4 else 0; slow=float(sys.argv[5]) if len(sys.argv)>5 else 1
 fr=[];i=0

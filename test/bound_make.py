@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # A recording of the bind test as it should look, thinned out as keep.h does it: one short piece a second and a long one at the end.  bound_make.py OUT calls.bin any.cf32 us.cf32 video.cf32 CASE [seconds of the long piece]
 # calls.bin: kooka-core wifi-calls calls.bin VTX. The answers: stream_test -iq bind|link|video of AVATAR-OPENRF.  CASE: good (takes our ID in step 2, silent 5 s, answers us, then video); stays (never takes it); lost (takes it and is never heard again); none (no VTX at all); novideo (answers us to the end); late (good, but the recording begins in step 3, and the radio's count starts afresh once)
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))

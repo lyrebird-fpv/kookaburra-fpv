@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 // Makes the goggles' beacons as WiFi packets (HT40, MCS7, short guard, BCC, scrambler seed 71) whose waveform contains the beacon.
 // Port of our Python {build_seq,build_bind,build_beacon,htpkt}.py and enc.py. Calculation only: sends nothing.
 // Every function may be called from any thread, keeps no state between calls and never throws: an empty result means bad arguments or no memory.

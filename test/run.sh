@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Simulated goggles recordings: every modulation, noise, lost frames, repeats and a real H.265 picture stream. Needs ffmpeg for the last.
 set -e; cd "$(dirname "$0")/.."; B=${1:-bin/kooka-core-linux}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 share() { $RUN $B -t bin/tables.bin -j 2 decode "$1" 2>/dev/null | sed -n 's/^blocks.*(\([0-9]*\)\..*/\1/p'; }

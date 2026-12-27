@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Stands in for adb in tests: goggles, or what FAKE_MODE (or the file it names) says: none, phone, unauthorized, noofdm.
 package main
 

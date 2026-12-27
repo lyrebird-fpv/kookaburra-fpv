@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Builds kooka-core and the helper app for this PC, for the goggles (static ARM64) and for Windows (needs: pip install ziglang).
 set -e; cd "$(dirname "$0")"; mkdir -p bin app/files; F="-std=c++20 -O3 -ffast-math -w"
 # The decoder's tables, from AVATAR-OPENRF at the commit that the decoder is from.

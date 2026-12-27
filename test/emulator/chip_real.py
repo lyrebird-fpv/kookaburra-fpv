@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # The stand-in Wi-Fi driver, with the goggles' own chip software behind it: every repeat of a packet runs the real code.
 import sys,os; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from emu import *
 import socket,time,threading

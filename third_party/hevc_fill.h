@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// From AVATAR-OPENRX native/avatar/hevc_fill.h, changed for avatar-g3 (Cabac::bypass; nal() without a choice between arrays, which g++ with its checks on gets wrong; key pictures of the VTX's own (IDR), which it sends every ten pictures to goggles that it has just met).
+// From AVATAR-OPENRX native/avatar/hevc_fill.h, changed for Kookaburra (Cabac::bypass; nal() without a choice between arrays, which g++ with its checks on gets wrong; key pictures of the VTX's own (IDR), which it sends every ten pictures to goggles that it has just met).
 // Turns decoded Avatar records into a complete HEVC stream: joins consecutive records, keeps whole slices, and
 // fills every lost 64-line row (and every lost picture) with a synthesised "copy the previous picture" slice.
 // Written for this VTX's 720p stream: one slice per CTU row, one reference, no tiles, 8-bit POC (checked on the SPS/PPS bytes).

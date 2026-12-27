@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The flight controller's characters for wide.c: BTFL_000.bmp (24 x 36 each, grey 7f7f7f is see-through) as 36 x 54 in the panel's own colours.
 # font.bin: for each of the 256: 54 rows of 36 brightness bytes, then 27 rows of 18 pairs of colour bytes. 0 is see-through.   python3 font.py OUT
 import sys,os,numpy as np

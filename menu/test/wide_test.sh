@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Runs wide.so (the ARM64 file itself) under qemu.   BRIDGE: tinkerglass's mods/pcdisplay/bridge
 set -e; cd "$(dirname "$0")"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; L=/usr/aarch64-linux-gnu/lib; J=$T/j; mkdir -p $J/lib $J/dev; aarch64-linux-gnu-gcc -w -O1 -rdynamic -I"$BRIDGE" -I"$BRIDGE/gen" -I"$BRIDGE/../../../device/lib/nanopb" -o $J/t wide_test.c "$BRIDGE/dispout.c" -lpthread -ldl
 echo 'int nothing_here;' >$T/e.c; aarch64-linux-gnu-gcc -shared -fPIC -Wl,-soname,libduml_hal.so -o $J/lib/libduml_hal.so $T/e.c; cp -L $L/ld-linux-aarch64.so.1 $L/libc.so.6 $L/libdl.so.2 $L/libpthread.so.0 $J/lib/ 2>/dev/null; ln -s libc.so.6 $J/lib/libc.so; ln -s libdl.so.2 $J/lib/libdl.so; cp ../wide.so $J/; cp "$(command -v qemu-aarch64-static)" $J/qemu

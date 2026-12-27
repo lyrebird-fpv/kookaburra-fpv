@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The row's picture: the bird (docs/kookaburra-mark.svg). NC01: width, height, RGBA; 200x120 at most.
 import cairocffi as c, struct, math, sys
 w,h=168,104; s=c.ImageSurface(c.FORMAT_ARGB32,w,h); x=c.Context(s); x.set_line_cap(c.LINE_CAP_ROUND)

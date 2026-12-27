@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Builds the programs for the Wi-Fi chip into src/beat.h and src/caller.h. Only needed after a change to beat.c or caller.c.  WCN: the goggles' wcnmodem.bin, only to know what is there before.
 set -e; cd "$(dirname "$0")"; T=$(mktemp -d)
 for N in beat caller; do O=-Os; [ $N = beat ] || O="${OPT:--Os}"
@@ -21,6 +22,6 @@ two=''
 if sec.get('.two',[0]*10)[5]:
     fm=look(0x1e0460,[0]*((0x1e5190-0x1e0460)//4))
     u=sec['.two']; c=e[u[4]:u[4]+u[5]]; c+=b'\0'*(-len(c)%4); v=struct.unpack('<%dI'%(len(c)//4),c); assert u[3]==0x1e0790 and len(c)<=0x330, len(c); two=' constexpr uint32_t AT2 = 0x1e0790, BEFORE_FM = 0x%08x, COOK = 0x%x; constexpr uint32_t CODE2[] = {%s};'%(fm,f['cook'],arr(v))
-print('// Made by chip/build.sh from chip/%s.c.\n#pragma once\n#include <cstdint>\nnamespace %s { constexpr uint32_t AT = 0x176984, BEGIN = 0x%x, SENT = 0x%x, BEFORE = 0x%08x; constexpr uint32_t CODE[] = {%s};%s }'%(sys.argv[3],sys.argv[3],f['begin'],f['sent'],look(0x176984,w),arr(w),two))
+print('// SPDX-License-Identifier: GPL-2.0-only\n// Made by chip/build.sh from chip/%s.c.\n#pragma once\n#include <cstdint>\nnamespace %s { constexpr uint32_t AT = 0x176984, BEGIN = 0x%x, SENT = 0x%x, BEFORE = 0x%08x; constexpr uint32_t CODE[] = {%s};%s }'%(sys.argv[3],sys.argv[3],f['begin'],f['sent'],look(0x176984,w),arr(w),two))
 P
 wc -c ../src/$N.h; done

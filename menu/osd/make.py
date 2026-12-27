@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The letters of the signal readout (wide.c), drawn once here: white with a black edge. One byte a pixel: 0 is see-through, anything else is the brightness (16 black, 235 white).
 # Usage: python3 make.py > ../osd.h
 import cairocffi as c, numpy as np

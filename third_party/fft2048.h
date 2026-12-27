@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 // Forward complex FFT of 2048 points (radix 2 Stockham, separate real and imaginary parts so that the compiler can vectorise it).
 #pragma once
 #include <cmath>

@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles: ends everything the helper started, gives the radio back if a recording was cut off, removes the helper's files and looks whether they are gone.
 trap '' HUP PIPE
 D=${KOOKA_DIR:-/data/local/tmp}; P=$D/kooka-capture.pid; V=${KOOKA_VIEW:-/vendor/tinkerglass/current/mods/open_ofdm/bin/open_ofdm_view}; B=1

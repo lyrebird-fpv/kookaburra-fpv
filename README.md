@@ -69,7 +69,7 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 ## Using it
 
 1. Fit the VTX's antenna and point a fan at it.
-2. Connect the goggles by USB and start `Kookaburra-Helper.exe`. It finds adb, or offers to download it from Google.
+2. Connect the goggles by USB and start `Kookaburra-Helper.exe`. There is no download yet, so build it first (see Building). It finds adb, or offers to download it from Google.
 3. Follow the steps in the app to add the menu entry. The goggles' menu goes dark for up to two minutes while it restarts.
 4. On the goggles, open *Select Aircraft* and choose **KOOKABURRA**.
 
@@ -129,6 +129,10 @@ See `third_party/AVATAR-OPENRX-NOTICES.md` for the full notices. If your work is
 
 Copyright (C) 2026 the Kookaburra FPV contributors, and the authors credited above for their parts.
 
-GPL-2.0-only, see `LICENSE`, except for two folders that hold separate programs built on tinkerglass and OpenOFDM: `rx/` and `menu/` are AGPL-3.0-or-later, see the `LICENSE` in each.
+**Kookaburra's own code is GPL-2.0-only**, see `LICENSE`: the decoder, the live picture, the Wi-Fi chip program, the goggles' scripts and the Windows helper.
+
+Two folders are **AGPL-3.0-or-later**, see the `LICENSE` in each: `rx/` and `menu/`. They hold separate programs that contain code from tinkerglass and OpenOFDM, so they have to keep that licence. `test/kookaburra.test.ts` runs inside tinkerglass's own tests and has the same licence.
+
+Every source file names its licence at the top, except files taken over unchanged from tinkerglass and OpenOFDM. The OSD font is MIT. The decoder's tables (`tables.bin`) are not in this repository: `build.sh` downloads them, and `third_party/AVATAR-OPENRX-NOTICES.md` says where they come from and on what terms.
 
 Independent and unofficial. Not connected with any goggle or VTX manufacturer.

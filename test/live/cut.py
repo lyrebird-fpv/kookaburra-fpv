@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import struct,sys
 d=open(sys.argv[1],'rb').read(); i=0; best=[];cur=[];last=None
 while i+16<=len(d):

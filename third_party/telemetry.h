@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 // Messages in front of the video in each block: [total u16][length u16] then FF 5A 0F [len u16][sum8] payload [sum16]. Layout from the VTX firmware, checked on recordings.
 #pragma once
 #include <cmath>

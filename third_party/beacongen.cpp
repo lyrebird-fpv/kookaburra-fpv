@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 #include "beacongen.h"
 #include <algorithm>
 #include <atomic>

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import struct,sys,os
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from fw import d as F
 m=open(os.environ['KOOKA_CHIP']+'/wifi-chip.bin','rb').read()

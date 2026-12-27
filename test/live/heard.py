@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # plays a VTX for the caller: writes the link file.   heard.py DIR "from-to,from-to" (s after start)
 import sys,time,glob,os
 r=[tuple(map(float,x.split('-'))) for x in sys.argv[2].split(',')]; t0=time.time()

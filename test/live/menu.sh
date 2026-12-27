@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # the mod's own program against the emulated chip.  name [seconds until BACK]    env: VTX PRESS GONE KOOKA_LIVE TWICE
 A=$(cd "$(dirname "$0")/../.." && pwd); W=${KOOKA_WORK:-/tmp/kooka-work}; export KOOKA_WORK=$W; N=$(mktemp -d $W/menu.XXXX); mkdir -p $N/mem $N/d $N/mods/kookaburra/bin; B=$N/mods/kookaburra/bin; cp $A/menu/start.sh $B/kookaburra; cp $A/wifi.sh $B/kooka-wifi.sh; cp $A/bin/kooka-core-linux $B/kooka-core; cp $A/bin/tables.bin $A/menu/notes.bin $B/; cp $A/test/live/vtx.py $B/kooka-rx; chmod 755 $B/*; [ "$ID" = - ] || echo ${ID:-1234abcd} >$B/vtx; : >$W/calls; : >$W/now
 export KOOKA_BRIDGE_ARGS=-N QUEUE=1 COOK=$(python3 -c "import re,sys;print(hex(int(re.search('COOK = (0x[0-9a-f]+)',open(sys.argv[1]).read())[1],16)&~1))" "$A/src/caller.h"); [ -n "$NOCHIP" ] || { python3 $A/test/emulator/chip_live.py 2>$N/err & P=$!; until grep -q ready $W/chip.log; do sleep .2; done; }

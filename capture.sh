@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles: 128 MB of raw samples (about 3 s; KOOKA_MB sets another size, KOOKA_SECS how long it may take, KOOKA_SIEVE keeps only parts of it: see keep.h, KOOKA_NEED the space in MB that it then takes, KOOKA_RING the memory buffer) of one channel into /data/local/tmp, received by the OpenOFDM mod's own viewer. Receives only.
 # 27cp: the radio's second core makes the 27 MS/s. Plain 27 can ask for a radio mode that never starts (OpenOFDM's own finding, 2026-12-23).
 # "kooka-core keep" takes the samples through a memory buffer, because the viewer stops receiving while the storage is busy. Without it the viewer writes the file itself.

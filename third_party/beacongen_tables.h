@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md.
 // Made by native/tools/mkbeacongen.py, do not edit.
 #pragma once
 #include <cstdint>

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// From AVATAR-OPENRX, see AVATAR-OPENRX-COMMIT and AVATAR-OPENRX-NOTICES.md. Changed for Kookaburra.
 // Sixteen signed bytes: the few operations the error correction needs, on NEON (phones) and SSE4.1 (PC, emulator).
 #pragma once
 #include <cstdint>

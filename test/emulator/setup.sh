@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
 # Makes the folder that the live tests work in ($KOOKA_WORK): stand-ins for the goggles' commands and files. Give it tinkerglass's pcdisplay_bridge, built for this PC.   setup.sh BRIDGE
 set -e; W=${KOOKA_WORK:-/tmp/kooka-work}; mkdir -p "$W/bin" "$W/root/data/misc/wifi" "$W/root/sys/class/net/wlan0" "$W/root/sys/module/cfg80211" "$W/root/sys/module/sprdwl_ng" "$W/root/system/lib/modules" "$W/root/vendor/firmware"
 put() { cat >"$W/bin/$1"; chmod 755 "$W/bin/$1"; }

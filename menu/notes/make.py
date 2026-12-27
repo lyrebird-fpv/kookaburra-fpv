@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # The messages in the goggles: 1280x720 pictures, coded with x265 in such a way that they fit the VTX's own parameter sets (src/play.h), so that the goggles' decoder sees no change between them and the video.
 # Usage: python3 make.py OUT_DIR [PREVIEW_DIR]. Makes notes.bin: 'AVNO', count, then for each: name (12), size (4), an access unit (sets and an IDR picture).
 import cairocffi as c, subprocess, struct, sys, os, re, tempfile
