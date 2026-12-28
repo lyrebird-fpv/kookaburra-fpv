@@ -3,9 +3,9 @@
   "sdk": "^1.5.0",
   "id": "kookaburra",
   "name": "Kookaburra FPV",
-  "version": "0.36.0",
+  "version": "0.39.0",
   "summary": "Live digital video from a WS VTX, with the goggles' own hardware.",
-  "description": "Adds KOOKABURRA to Select Aircraft: pick it, and the goggles find your WS digital VTX, connect to it and show its 720p picture with signal strength, VTX voltage and temperature, and the Betaflight OSD. Press the joystick for VTX power, power bypass, goggle power and recording to the SD card. New to these goggles? Press the VTX's bind button when it says Looking for your VTX. EXPERIMENTAL: bench tests only, do not fly with this. Take the props off and keep a fan on the VTX: it went from 43 to 91 °C in a minute without one. It TRANSMITS on 5.8 GHz: goggle power starts on low, and higher settings may not be allowed where you are, so check your local rules. Close OpenOFDM, PC Display and the goggles' Wi-Fi first. KEEP IT OR NOT: 'Try until restart' loads it into memory only. 'Apply this plan' keeps it after a restart, so do that only once a try has worked. TO REMOVE IT: set Saved data to 'Delete on exit' in its menu and press BACK, then unselect Kookaburra on the tinkerglass page and apply.",
+  "description": "Adds KOOKABURRA to Select Aircraft: pick it, and the goggles find your WS digital VTX, connect to it and show its 720p picture with signal strength, VTX voltage and temperature, and the Betaflight OSD. Press the joystick for recording to the SD card, goggle power and what is shown. It records by itself while your craft is armed. New to these goggles? Press the VTX's bind button when it says Looking for your VTX. EXPERIMENTAL: bench tests only, do not fly with this. Take the props off and keep a fan on the VTX: it went from 43 to 91 °C in a minute without one. It TRANSMITS on 5.8 GHz: goggle power starts on low, and higher settings may not be allowed where you are, so check your local rules. Close OpenOFDM, PC Display and the goggles' Wi-Fi first. KEEP IT OR NOT: 'Try until restart' loads it into memory only. 'Apply this plan' keeps it after a restart, so do that only once a try has worked. TO REMOVE IT: set Saved data to 'Delete on exit' in its menu and press BACK, then unselect Kookaburra on the tinkerglass page and apply.",
   "authors": [
     {
       "name": "Lyrebird FPV",
@@ -30,9 +30,8 @@
     "transmits on 5.8 GHz with the goggles' Wi-Fi chip while it is open, on low power unless you choose more",
     "runs a small program in the Wi-Fi chip's memory while it is open; the chip falls silent by itself when Kookaburra ends",
     "restarts the goggles' radio with OpenOFDM's receive program in its memory while it is open, and with its own firmware afterwards",
-    "can change your VTX's power setting and power bypass when you choose that in its menu",
+    "writes video files into the folder Kookaburra on the goggles' SD card while your craft is armed, unless you switch recording off in its menu",
     "shows the video through PC Display and takes the BACK button and the joystick while it is open",
-    "writes video files into the folder Kookaburra on the goggles' SD card, only when you turn on recording",
     "adds KOOKABURRA to Select Aircraft, and with a permanent install loads that entry into the goggles' menu at every start",
     "unpacks its programs into /data/local/tmp while it is open and deletes them afterwards",
     "keeps your VTX's ID, your settings and the last logs in its own folders until you delete them in its menu"
@@ -74,10 +73,6 @@
       {
         "label": "Kookaburra",
         "file": "session.log"
-      },
-      {
-        "label": "Flight log",
-        "file": "flight.log"
       }
     ]
   }

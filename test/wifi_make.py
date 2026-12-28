@@ -65,7 +65,7 @@ def packet(rate,ht,psdu,seed,sgi=False,wide=False,cut=1.0):
     return np.concatenate(out)
 def frame(n,k):
     b=bytes([0x88,0])+bytes([0x55]*8)+b'AVATG3'+bytes([k&255,k>>8])+bytes(i%10 for i in range(n-4-18)); return b+struct.pack('<I',zlib.crc32(b))
-def own(b): b=bytearray(b[:-4]); b[0x200:0x210]=b'KOOKAG3-OWN-DAT'; return bytes(b)+struct.pack('<I',zlib.crc32(bytes(b)))
+def own(b): b=bytearray(b[:-4]); b[0x200:0x210]=b'\x41\x56\x41\x54\x41\x52\x47\x33\x2d\x4f\x57\x4e\x2d\x44\x41\x54'; return bytes(b)+struct.pack('<I',zlib.crc32(bytes(b)))
 def write(path,x20,snr,off,gapless=True):
     # 20 -> 27 MS/s in the frequency domain, block by block
     n=len(x20)//2000000*2000000 or len(x20); x=np.concatenate([x20,np.zeros(-len(x20)%20000,complex)]); X=np.fft.fft(x); m=len(x)*27//20; Y=np.zeros(m,complex); h=len(x)//2; Y[:h]=X[:h]; Y[-h:]=X[-h:]; y=np.fft.ifft(Y)*m/len(x)

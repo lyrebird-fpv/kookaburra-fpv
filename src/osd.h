@@ -10,7 +10,7 @@
 #include <vector>
 class Readout {
 public:
-  static constexpr int LINES = 15;      // signal, VTX, low signal, heat, then the menu (menu.h)
+  static constexpr int LINES = 14;      // signal, VTX, low signal, heat, then the menu (menu.h)
   struct Line { uint32_t colour = 0; char text[52] = {}; void set(const char *t, uint32_t c) { std::memset(text, 0, sizeof text); std::snprintf(text, sizeof text, "%s", t); colour = c; } };
 private:
   struct Page { uint32_t magic, seq, drawn; Line line[LINES]; uint16_t cols, rows, cell[60 * 22]; } *p = nullptr; Line had[LINES];

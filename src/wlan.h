@@ -103,7 +103,7 @@ private:
     int st = 0; for (int k = 0; k < 7; k++) st = st << 1 | u[size_t(k)]; if (!st) return true; int sd = st; for (int k = 0; k < 7; k++) sd = (sd >> 1) | ((sd ^ sd >> 4) & 1) << 6; const auto pr = prbs(sd, u.size()); for (size_t k = 0; k < u.size(); k++) u[k] ^= pr[k];
     for (int k = 0; k < 16; k++) if (u[size_t(k)]) return true;               // the service field is all zeros: otherwise it was misread
     p.seed = sd; std::vector<uint8_t> by; for (size_t k = 16; k + 8 <= u.size() && by.size() < size_t(len); k += 8) { int v8 = 0; for (int m = 0; m < 8; m++) v8 |= u[k + size_t(m)] << m; by.push_back(uint8_t(v8)); }
-    static const char OWN[] = "KOOKAG3-OWN-DAT"; p.own = std::search(by.begin(), by.end(), OWN, OWN + 16) != by.end(); p.head.assign(by.begin(), by.begin() + long(std::min<size_t>(by.size(), 32))); if (whole && int(by.size()) == len && len > 4) { const uint32_t w = crc32(by.data(), size_t(len - 4)); p.fcs = by[size_t(len - 4)] == uint8_t(w) && by[size_t(len - 3)] == uint8_t(w >> 8) && by[size_t(len - 2)] == uint8_t(w >> 16) && by[size_t(len - 1)] == uint8_t(w >> 24); }
+    static const char OWN[] = "\x41\x56\x41\x54\x41\x52\x47\x33\x2d\x4f\x57\x4e\x2d\x44\x41\x54";      /* the same 16 bytes as OWN in npi.h */ p.own = std::search(by.begin(), by.end(), OWN, OWN + 16) != by.end(); p.head.assign(by.begin(), by.begin() + long(std::min<size_t>(by.size(), 32))); if (whole && int(by.size()) == len && len > 4) { const uint32_t w = crc32(by.data(), size_t(len - 4)); p.fcs = by[size_t(len - 4)] == uint8_t(w) && by[size_t(len - 3)] == uint8_t(w >> 8) && by[size_t(len - 2)] == uint8_t(w >> 16) && by[size_t(len - 1)] == uint8_t(w >> 24); }
     to = std::max(to, std::min(x.size(), s + size_t(ns) * size_t(64 + gi))); return true;
   }
 };

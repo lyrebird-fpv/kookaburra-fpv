@@ -9,7 +9,7 @@ while time.time()-t0<end:
     b=f.read(12)
     if len(b)<12: continue
     f.seek(8); f.write(struct.pack('<I',struct.unpack('<I',b[8:])[0]+1)); f.flush(); f.seek(12); L=[]
-    for i in range(15): d=f.read(56); L.append((d[0],d[4:].split(b'\0')[0].decode()))
+    for i in range(14): d=f.read(56); L.append((d[0],d[4:].split(b'\0')[0].decode()))
     m=[('* ' if c==1 else '! ' if c==2 else '  ')+t for c,t in L[3:] if t]; f.close()
     if m!=was: was=m; print('%.1f'%(time.time()-t0),' | '.join(m),flush=True)
     while todo and time.time()-t0>todo[0][0]:

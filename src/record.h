@@ -52,7 +52,7 @@ class Recorder {
   static Bytes part(uint32_t no, uint64_t when, const std::vector<Sample> &v, size_t data) { Box o; size_t off = 0; o.box("moof", [&] { o.full("mfhd", 0, [&] { o.u32(no); }); o.box("traf", [&] { o.full("tfhd", 0x20000, [&] { o.u32(1); }); o.full("tfdt", 0x1000000, [&] { o.u64(when); });
         o.full("trun", 0x701, [&] { o.u32(uint32_t(v.size())); off = o.b.size(); o.u32(0); for (auto &s : v) { o.u32(s.len); o.u32(s.size); o.u32(s.key ? 0x2000000u : 0x1010000u); } }); }); }); const uint32_t n = uint32_t(o.b.size() + 8); for (int i = 0; i < 4; i++) o.b[off + size_t(i)] = uint8_t(n >> (24 - 8 * i)); o.u32(uint32_t(data + 8)); o.s("mdat"); return std::move(o.b); }
 
-  std::string dir, name; std::deque<Pic> q; size_t have = 0; std::mutex m; std::condition_variable cv; std::thread th; std::atomic<bool> busy{false}; bool on = false, end = false, wait_key = true; std::atomic<int> state{0}; std::atomic<uint64_t> bytes{0}, begun{0}, left_out{0}, pics{0};
+  std::string dir, name; int told = 0; std::deque<Pic> q; size_t have = 0; std::mutex m; std::condition_variable cv; std::thread th; std::atomic<bool> busy{false}; bool on = false, end = false, wait_key = true; std::atomic<int> state{0}; std::atomic<uint64_t> bytes{0}, begun{0}, left_out{0}, pics{0};
   static constexpr size_t MOST = 6u << 20; static constexpr uint64_t FREE = 200ull << 20, FILE_MOST = 3500ull << 20;      // the card's file system takes files of 4 GB
   static uint64_t us() { timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return uint64_t(t.tv_sec) * 1000000 + uint64_t(t.tv_nsec) / 1000; }
   // A card is there if something is mounted at its place: else we would write into the goggles' own memory.
@@ -74,14 +74,17 @@ class Recorder {
     for (;;) { Pic p; bool stop; { std::unique_lock<std::mutex> l(m); cv.wait(l, [&] { return end || !on || !q.empty(); }); stop = q.empty(); if (!stop) { p = std::move(q.front()); q.pop_front(); have -= p.a.size(); } }
       if (stop) { close_(last + 10000); if (state > 0) state = 0; return; }
       if (fd < 0) { if (!p.key) continue; vps.clear(); sps.clear(); pps.clear(); for (auto &n : nals(p.a)) { if (n.type() == 32) vps.assign(n.p, n.p + n.n); if (n.type() == 33) sps.assign(n.p, n.p + n.n); if (n.type() == 34) pps.assign(n.p, n.p + n.n); } Bytes h; if (vps.empty() || sps.empty() || pps.empty() || !head(vps, sps, pps, h)) continue;
-        fd = room() ? fresh() : -4; if (fd < 0) { const int e = fd == -1 ? -3 : fd; std::printf("recording: failed: %s\n", e == -2 ? "no SD card" : e == -4 ? "the SD card is full" : std::strerror(errno)); std::lock_guard<std::mutex> l(m); on = false; q.clear(); have = 0; state = e; return; }
-        no = 0; at = size = flushed = when = 0; zero = p.at; first = p.at; if (!put(h)) goto broken; begun = us(); state = 1; std::printf("recording: %s\n", name.c_str()); }
+        fd = room() ? fresh() : -4; if (fd < 0) { const int e = fd == -1 ? -3 : fd; if (e != told) { told = e; std::printf("recording: failed: %s\n", e == -2 ? plugged() ? "no SD card: a PC has it while the USB cable is plugged in" : "no SD card" : e == -4 ? "the SD card is full" : std::strerror(errno)); if (e == -2) places(); } std::lock_guard<std::mutex> l(m); on = false; q.clear(); have = 0; state = e; return; }
+        no = 0; at = size = flushed = when = 0; zero = p.at; first = p.at; if (!put(h)) goto broken; begun = us(); told = 0; state = 1; std::printf("recording: %s\n", name.c_str()); }
       { if (!v.empty()) { const uint64_t d = p.at > last ? std::min<uint64_t>(p.at - last, 500000) : 1000; v.back().len = uint32_t(d * SCALE / 1000000); }
         if (!v.empty() && (p.at - first > 1000000 || data.size() > (1u << 20))) { if (!flush(p.at)) goto broken; first = p.at; if (size > FILE_MOST && p.key) { close_(p.at); std::lock_guard<std::mutex> l(m); have += p.a.size(); q.push_front(std::move(p)); continue; } if (no % 16 == 0 && !room()) { close_(p.at); std::puts("recording: the SD card is full"); std::lock_guard<std::mutex> l(m); on = false; q.clear(); have = 0; state = -4; return; } }
         const size_t was = data.size(); for (auto &n : nals(p.a)) { for (int i = 0; i < 4; i++) data.push_back(uint8_t(n.n >> (24 - 8 * i))); data.insert(data.end(), n.p, n.p + n.n); } v.push_back({uint32_t(data.size() - was), 900, p.key}); last = p.at; pics++; (void)zero; continue; }
      broken: std::printf("recording: failed: %s\n", std::strerror(errno)); ::close(fd); std::lock_guard<std::mutex> l(m); on = false; q.clear(); have = 0; state = -3; return; }
   }
+  static void places() { for (const char *f : {"/proc/self/mounts", "/proc/1/mounts"}) if (FILE *q = std::fopen(f, "r")) { char l[400]; int n = 0; while (std::fgets(l, sizeof l, q)) if (std::strstr(l, "media_rw") || std::strstr(l, "sdcard")) { std::printf("recording: %s: %s", f, l); n++; } if (!n) std::printf("recording: %s: no card\n", f); std::fclose(q); } }
 public:
+  // Is a PC at the USB socket? The goggles hand their SD card to it then, as they do without us.
+  static bool plugged() { bool on = false; if (DIR *d = opendir("/sys/class/udc")) { while (dirent *e = readdir(d)) if (e->d_name[0] != '.') if (FILE *f = std::fopen((std::string("/sys/class/udc/") + e->d_name + "/state").c_str(), "r")) { char t[32] = ""; if (std::fgets(t, sizeof t, f) && !std::strncmp(t, "configured", 10)) on = true; std::fclose(f); } closedir(d); } return on; }
   explicit Recorder(const char *card) : dir(card ? card : "") {}
   ~Recorder() { stop(); }
   Recorder(const Recorder &) = delete;

@@ -5,7 +5,6 @@
 #pragma once
 #include <chrono>
 #include <memory>
-#include <type_traits>
 #include "../third_party/decoder.h"
 namespace avrx {
 #if defined(__aarch64__)
@@ -33,17 +32,7 @@ static inline hv vinv(hv a) { return all(1) / a; }
 static inline hv vsgn(hv m, hv s) { for (int i = 0; i < 8; i++) m[i] = std::copysign(m[i], s[i]); return m; }
 static inline hv pairs(hv a, hv b) { return __builtin_shufflevector(a, b, 0, 2, 4, 6, 8, 10, 12, 14) + __builtin_shufflevector(a, b, 1, 3, 5, 7, 9, 11, 13, 15); }
 #endif
-// Half a vector: this processor does two such steps at once
-typedef hf hq __attribute__((vector_size(4 * sizeof(hf)))); static inline hq ldq(const hf *p) { hq v; __builtin_memcpy(&v, p, sizeof v); return v; }
-#if defined(__aarch64__)
-static inline hq pairq(hq a, hq b) { return (hq)vpadd_f16((float16x4_t)a, (float16x4_t)b); }
-static inline hv joinq(hq a, hq b) { return (hv)vcombine_f16((float16x4_t)a, (float16x4_t)b); }
-#else
-static inline hq pairq(hq a, hq b) { return hq{hf(a[0] + a[1]), hf(a[2] + a[3]), hf(b[0] + b[1]), hf(b[2] + b[3])}; }
-static inline hv joinq(hq a, hq b) { return __builtin_shufflevector(a, b, 0, 1, 2, 3, 4, 5, 6, 7); }
-#endif
 static inline float sum(hv v) { float s = 0; for (int i = 0; i < 8; i++) s += float(v[i]); return s; }
-static inline hv sums(const hv *v) { return pairs(pairs(pairs(v[0], v[1]), pairs(v[2], v[3])), pairs(pairs(v[4], v[5]), pairs(v[6], v[7]))); }      // of eight vectors at once
 
 // 2048 points forward, separate parts: one radix-8 pass, then four radix-4 passes, so that every inner loop has whole vectors.
 struct FastFft {
@@ -92,27 +81,18 @@ struct FastFft {
 
 // What all threads share.
 struct FastTables {
-  // The resampler's 4 taps are the best ones for the carriers' band: from one phase to the next its answer changes by 34 dB less than the signal on the average, 25 dB at the very edge. The band edge itself is 1.3 dB down, which the channel estimate takes back. taps and step (input places after a period's start) go by output, for two periods.
-  static constexpr int UP = 112, DN = 135, TP = 4, LINE = 64; static constexpr int line(int M) { return M == 2 ? 32 : LINE; }      // QPSK has 16 codewords: rows of half the length, and half the memory to go through
-  // The same taps as bytes, for eight outputs from a period's place o on: which input bytes (from base on) go with them. Four products and their sum are one instruction of this processor.
-  static constexpr float TAPS8 = 116; struct alignas(16) Bytes { uint8_t ix[32]; int8_t tap[32]; int32_t base; }; Bytes by8[UP];
-  const Tables &T; const Decoder &D; FastFft fft; alignas(16) hf taps[2 * UP][TP]; int32_t step[2 * UP]; std::vector<hf> sign; std::vector<uint32_t> take[3]; std::vector<uint8_t> pn; std::vector<uint16_t> edge, home; /* QPSK: row of soft bits -> 16 x the code's bit + by how much the codewords are turned */ int bitat[1152]; float fitc[9]; struct Run { int from, n, edges; }; std::vector<Run> runs;
+  // The resampler's 8 taps: the images from 17 MHz on are 34 dB down or more, the band edge 0.9 dB, which the channel estimate takes back. taps and step (input places after a period's start) go by output, for two periods.
+  static constexpr int UP = 112, DN = 135, TP = 8, LINE = 64; static constexpr int line(int M) { return M == 2 ? 32 : LINE; }      // QPSK has 16 codewords: rows of half the length, and half the memory to go through
+  const Tables &T; const Decoder &D; FastFft fft; alignas(16) hf taps[2 * UP][TP]; int32_t step[2 * UP]; std::vector<hf> sign; std::vector<uint32_t> take[3]; std::vector<uint8_t> pn; std::vector<uint16_t> edge; int bitat[1152]; float fitc[9]; struct Run { int from, n, edges; }; std::vector<Run> runs;
   FastTables(const Tables &t, const Decoder &d) : T(t), D(d), sign(1800), pn(48 * 144), edge(t.edge.begin(), t.edge.end()) {
-    { constexpr int NF = 121; std::vector<double> want(NF, 1.); double h[UP][TP], fq[NF]; for (int i = 0; i < NF; i++) fq[i] = 2 * M_PI * 9.45 / 27 * (2. * i / (NF - 1) - 1);
-      for (int round_ = 0; round_ < 6; round_++) {      // least squares for each phase, all towards the mean answer of the round before
-        for (int p = 0; p < UP; p++) { double m[TP][TP + 1] = {}; for (int i = 0; i < NF; i++) for (int u = 0; u < TP; u++) { const double xu = u - (TP / 2 - 1) - double(p) / UP; for (int v = 0; v < TP; v++) m[u][v] += std::cos(fq[i] * (u - v)) / (want[i] * want[i]) / NF; m[u][TP] += std::cos(fq[i] * xu) / want[i] / NF; }
-          for (int u = 0; u < TP; u++) m[u][u] += 1e-3; for (int u = 0; u < TP; u++) for (int v = 0; v < TP; v++) if (v != u) { const double q = m[v][u] / m[u][u]; for (int w = u; w <= TP; w++) m[v][w] -= q * m[u][w]; } for (int u = 0; u < TP; u++) h[p][u] = m[u][TP] / m[u][u]; }
-        for (int i = 0; i < NF; i++) { std::complex<double> g = 0; for (int p = 0; p < UP; p++) for (int u = 0; u < TP; u++) g += h[p][u] * std::polar(1., fq[i] * (u - (TP / 2 - 1) - double(p) / UP)); want[i] = std::max(std::abs(g) / UP, .3); } }
-      for (int j = 0; j < 2 * UP; j++) for (int k = 0; k < TP; k++) taps[j][k] = hf(h[j * DN % UP][k]); }
+    for (int j = 0; j < 2 * UP; j++) { const int p = j * DN % UP; double s = 0, h[TP]; for (int k = 0; k < TP; k++) { const double x = k - (TP / 2 - 1) - double(p) / UP, w = x / (TP / 2.), a = M_PI * x * .9; h[k] = (std::abs(a) < 1e-9 ? 1 : std::sin(a) / a) * (std::abs(w) < 1 ? bessel0(2.5 * std::sqrt(1 - w * w)) / bessel0(2.5) : 0); s += h[k]; } for (int k = 0; k < TP; k++) taps[j][k] = hf(h[k] / s); }
     for (int j = 0; j < 2 * UP; j++) step[j] = j * DN / UP;
-    for (int o = 0; o < UP; o++) { by8[o].base = step[o]; for (int h = 0; h < 8; h++) for (int k = 0; k < TP; k++) { by8[o].ix[4 * h + k] = uint8_t(step[o + h] - step[o] + k); by8[o].tap[4 * h + k] = int8_t(std::lround(TAPS8 * float(taps[o + h][k]))); } }
     for (int y = 0; y < 1800; y++) sign[y] = hf(T.A[(2653 - y + 2047) % 2047] ? -1 : 1);
     // From one codeword to the next every bit sits the same 18432 / words carriers on. So the bits lie in 2304 rows of one byte a codeword (see words()), and codeword w has bit i in row at[i], byte (first[i] + w) mod words.
     for (int M = 2; M <= 6; M += 2) { const auto &ga = M == 6 ? T.gather : D.gather_of(M); const int W = 8 * M, S = 2304 / M; auto &g = take[M / 2 - 1]; g.resize(size_t(W / 16) * 2304);
       auto place = [&](int w, int i) { const int o = ga[size_t(w) * 2304 + i], in = o % (ND * M); return std::pair<int, int>(o / (ND * M) * 1536 + 1535 - in / M, in % M); };
       for (int i = 0; i < 2304; i++) { const auto a = place(0, i); for (int w = 0; w < W; w++) if (place(w, i) != std::pair<int, int>((a.first + w * S) % 18432, a.second)) throw std::runtime_error("the interleaver is not regular");
         for (int h = 0; h < W / 16; h++) g[size_t(h) * 2304 + i] = uint32_t((a.second * S + a.first % S) * line(M) + (a.first / S + 16 * h) % W); } }
-    home.resize(2304); for (int i = 0; i < 2304; i++) home[take[0][size_t(i)] / uint32_t(line(2))] = uint16_t(i * 16 + int(take[0][size_t(i)] % uint32_t(line(2))));
     for (int k = 0; k < 48 * 1152; k++) pn[k >> 3] |= uint8_t(T.seq[(5097 + k) % 32767] << (7 - (k & 7)));
     for (int c = 0; c < 1152; c++) { const int k = T.start[c + 1] - T.start[c]; if (k != 6 && k != 7) throw std::runtime_error("an unknown code"); if (runs.empty() || runs.back().edges != k) runs.push_back({c, 0, k}); runs.back().n++; }
     for (int b = 0; b < 1152; b++) bitat[b] = b / 96 * 96 + (b % 96 + 1) % 96;
@@ -128,7 +108,7 @@ struct Packed { struct Piece { int64_t to; int sh; }; const uint8_t *p = nullptr
 class FastDecoder {
   static constexpr int LOOK = 48, W = 2 * LOOK + CP, G = 16, KN = 1729, TP = FastTables::TP; static constexpr double FS = 22.4e6;
   const FastTables &F; const Tables &T;
-  alignas(16) hf cr[2640], ci[2640];  alignas(16) hf  ar[N], ai[N], fr[N + 1808], fi[N + 1808], rr[N], ri[N], zr[12][KN + 7], zi[12][KN + 7], tr[KN + 7], ti[KN + 7];
+  alignas(16) hf cr[2640], ci[2640];  alignas(16) hf  ar[N], ai[N], fr[N], fi[N], rr[N], ri[N], zr[12][KN + 7], zi[12][KN + 7], tr[KN + 7], ti[KN + 7];
   alignas(16) hf sr[12 * ND + 8], si[12 * ND + 8], llr[ND * 6 + 8]; float flo[12][64]; alignas(16) int8_t q[12 * ND * 6], rows[2304 * FastTables::LINE]; float scale[7] = {};
   std::vector<b16> tot = std::vector<b16>(2304), msg; uint8_t packed[48][144];
   using Clock = std::chrono::steady_clock; Clock::time_point mark; void lap(int i) { const auto n = Clock::now(); st_.t[i] += std::chrono::duration<double>(n - mark).count(); mark = n; }
@@ -177,46 +157,15 @@ public:
     if (!cnt) { mr = mi = pw = 0; return; } mr = x / cnt; mi = y / cnt; pw = e / cnt - mr * mr - mi * mi; }
 
   // m samples at 22.4 MS/s from place o0 of the 27 MS/s input, scaled, without DC.
-  // len samples from i0 on as bytes, 4 x + 2 for each 6-bit value x, less the 2; they must all have one scale, sc. Returns where the first one is (0 or 1), or -1.
-  alignas(16) int8_t br[2688], bi[2688];
-  int fetch8(const Packed &in, int64_t i0, int len, float &sc) {
-    const int odd = int(i0 & 1); const int64_t a = i0 - odd; int k = 0; while (k + 1 < in.n && in.piece[k].to <= a) k++; if (k + 1 < in.n && in.piece[k].to < i0 + len) return -1; sc = float(1 << in.piece[k].sh); const uint8_t *p = in.p + a / 2 * 3; len += odd;
-#if defined(__aarch64__)
-    const uint8x16_t m = vdupq_n_u8(0xfc);
-    for (int i = 0; i < len; i += 32, p += 48) { const uint8x16x3_t b = vld3q_u8(p); const uint8x16_t x = vshlq_n_u8(b.val[0], 2), y = vandq_u8(vsliq_n_u8(vshrq_n_u8(b.val[0], 4), b.val[1], 4), m), z = vandq_u8(vsliq_n_u8(vshrq_n_u8(b.val[1], 2), b.val[2], 6), m), w = vandq_u8(b.val[2], m);
-      vst1q_u8((uint8_t *)br + i, vzip1q_u8(x, z)); vst1q_u8((uint8_t *)br + i + 16, vzip2q_u8(x, z)); vst1q_u8((uint8_t *)bi + i, vzip1q_u8(y, w)); vst1q_u8((uint8_t *)bi + i + 16, vzip2q_u8(y, w)); }
-#else
-    for (int i = 0; i < len; i += 2, p += 3) { const uint32_t t = uint32_t(p[0] | p[1] << 8 | p[2] << 16); br[i] = int8_t(t << 2); bi[i] = int8_t(t >> 6 << 2); br[i + 1] = int8_t(t >> 12 << 2); bi[i + 1] = int8_t(t >> 18 << 2); }
-#endif
-    return odd; }
-  // Sixteen bytes picked from the sixteen at p and multiplied by sixteen taps, four products a sum; twice, for eight sums.
-  static inline hv dots(const int8_t *p, const FastTables::Bytes &t) {
-#if defined(__aarch64__)
-    const int8x16_t v = vld1q_s8(p); const int32x4_t z = vdupq_n_s32(0), a = vdotq_s32(z, vqtbl1q_s8(v, vld1q_u8(t.ix)), vld1q_s8(t.tap)), b = vdotq_s32(z, vqtbl1q_s8(v, vld1q_u8(t.ix + 16)), vld1q_s8(t.tap + 16));
-    return (hv)vcvtq_f16_s16(vuzp1q_s16(vreinterpretq_s16_s32(a), vreinterpretq_s16_s32(b)));
-#else
-    hv o; for (int h = 0; h < 8; h++) { int x = 0; for (int k = 0; k < 4; k++) x += p[t.ix[4 * h + k]] * t.tap[4 * h + k]; o[h] = hf(x); } return o;
-#endif
-  }
-  template <class S> void resample(const S &in, int64_t o0, int m, hf *re, hf *im) { resample(in, o0, m, [&](int j, hv x, hv y) { st(re + j, x); st(im + j, y); }); }
-  template <class S, class Out> void resample(const S &in, int64_t o0, int m, Out &&out) {      // out: takes eight at a time, with the place of the first
-    const int64_t u0 = o0 * FastTables::DN, i0 = u0 / FastTables::UP - (TP / 2 - 1); const int len = m * FastTables::DN / FastTables::UP + TP + 2;
-    if constexpr (std::is_same_v<S, Packed>) { float sc; if (const int sh = fetch8(in, i0, len + 16, sc); sh >= 0) {
-        int o = int(o0 % FastTables::UP); const int8_t *x0 = br + sh - FastTables::DN * o / FastTables::UP, *y0 = bi + sh - FastTables::DN * o / FastTables::UP; const float k = .5f * sc * gain; const hv g = all(k / FastTables::TAPS8), dx = all((sc - dcr) * gain), dy = all((sc - dci) * gain);
-        for (int j = 0; j < m;) {      // two at a time, so that the processor has something to do while it waits for the one
-          int q = o + 8, d = 0; if (q >= FastTables::UP) { q -= FastTables::UP; d = FastTables::DN; } const auto &t = F.by8[o], &u = F.by8[q]; const int8_t *x1 = x0 + d + u.base, *y1 = y0 + d + u.base;
-          if (m - j >= 16) { const hv a = dots(x0 + t.base, t) * g + dx, b = dots(y0 + t.base, t) * g + dy, c = dots(x1, u) * g + dx, e = dots(y1, u) * g + dy; out(j, a, b); out(j + 8, c, e); j += 16; o = q + 8; x0 += d; y0 += d; }
-          else { out(j, dots(x0 + t.base, t) * g + dx, dots(y0 + t.base, t) * g + dy); j += 8; o += 8; }
-          if (o >= FastTables::UP) { o -= FastTables::UP; x0 += FastTables::DN; y0 += FastTables::DN; } }
-        return; } }
-    const int sh = fetch(in, i0, len);
-    // Output o0 + j reads input step[o] + ... with o = (o0 + j) mod 112 and the tap row o * 135 mod 112.
+  template <class S> void resample(const S &in, int64_t o0, int m, hf *re, hf *im) {
+    const int64_t u0 = o0 * FastTables::DN, i0 = u0 / FastTables::UP - (TP / 2 - 1); const int len = m * FastTables::DN / FastTables::UP + TP + 2, sh = fetch(in, i0, len);
+    // Output o0 + j reads input step[o] + ... with o = (o0 + j) mod 112 and the tap row o * 135 mod 112. Four outputs at a time: eight sums that do not wait for each other.
     int o = int(o0 % FastTables::UP); const hf *x0 = cr + sh - FastTables::DN * o / FastTables::UP, *y0 = ci + sh - FastTables::DN * o / FastTables::UP;
-    for (int j = 0; j < m; j += 8) { const int32_t *sp = F.step + o; const hf *c = F.taps[o]; hq x[8], y[8];
-      #pragma GCC unroll 8
-      for (int h = 0; h < 8; h++) { const hq w = ldq(c + TP * h); x[h] = ldq(x0 + sp[h]) * w; y[h] = ldq(y0 + sp[h]) * w; }
-      out(j, joinq(pairq(pairq(x[0], x[1]), pairq(x[2], x[3])), pairq(pairq(x[4], x[5]), pairq(x[6], x[7]))), joinq(pairq(pairq(y[0], y[1]), pairq(y[2], y[3])), pairq(pairq(y[4], y[5]), pairq(y[6], y[7]))));
-      o += 8; if (o >= FastTables::UP) { o -= FastTables::UP; x0 += FastTables::DN; y0 += FastTables::DN; } }
+    for (int j = 0; j < m; j += 8) { hv s4[4]; const int32_t *sp = F.step + o; const hf *c = F.taps[o];
+      for (int h = 0; h < 2; h++, sp += 4, c += 4 * TP) {
+        const hv w0 = ld(c), w1 = ld(c + 8), w2 = ld(c + 16), w3 = ld(c + 24); const int32_t a = sp[0], b = sp[1], d = sp[2], e = sp[3];
+        s4[2 * h] = pairs(pairs(ld(x0 + a) * w0, ld(x0 + b) * w1), pairs(ld(x0 + d) * w2, ld(x0 + e) * w3)); s4[2 * h + 1] = pairs(pairs(ld(y0 + a) * w0, ld(y0 + b) * w1), pairs(ld(y0 + d) * w2, ld(y0 + e) * w3)); }
+      st(re + j, pairs(s4[0], s4[2])); st(im + j, pairs(s4[1], s4[3])); o += 8; if (o >= FastTables::UP) { o -= FastTables::UP; x0 += FastTables::DN; y0 += FastTables::DN; } }
   }
 
   // Where a burst is and how its carrier lies: found once, then its four blocks can be read by four threads.
@@ -240,9 +189,7 @@ public:
   // Block g (0 to 3) of a burst that has been found. 1: B is the result, 0: nothing to read in it, -1: not for this way. sync: the pilots are there.
   template <class S> int block(const S &in, const Place &P, int g, int hint, BlockResult &B, float &score, bool &sync) {
     mark = Clock::now(); const int64_t a0 = P.a0; const double cfo = P.cfo; const int b = P.b; gain = P.gain; dcr = P.dcr; dci = P.dci; score = 0; sync = false;
-    { alignas(16) hf fr_[64], fi_[64]; const double w = -2 * M_PI * cfo / N; std::complex<double> ph = 1, d = std::polar(1., w); for (int i = 0; i < 64; i++) { fr_[i] = hf(ph.real()); fi_[i] = hf(ph.imag()); ph *= d; }
-      std::complex<double> q = 1; for (int c = 0; c < N; c += 64) { const hv x = all(float(q.real())), y = all(float(q.imag())); for (int i = 0; i < 64; i += 8) { const hv u = ld(fr_ + i), v = ld(fi_ + i); st(rr + c + i, u * x - v * y); st(ri + c + i, u * y + v * x); } q *= ph; } }
-    if (hint == 2 && port_ >= 0) { const int k = quick(in, a0, b, g, B, score, sync, hint_bpsk); if (k >= 0 && (k == 0 || only || B.words)) return k; port_ = -1; B = BlockResult(); score = 0; sync = false; }
+    { std::complex<double> ph = 1, d = std::polar(1., -2 * M_PI * cfo / N); for (int i = 0; i < N; i++) { rr[i] = hf(ph.real()); ri[i] = hf(ph.imag()); ph *= d; } }
 
       double acr = 0, aci = 0; float e[2] = {0, 0}, sc = 0;
       for (int k = 0; k < 12; k++) { const int r = 2 + 12 * g + k;
@@ -263,7 +210,7 @@ public:
         if (go == 2 || (!go && sc / 12 >= .6f) || (go && sc >= other)) break; other = sc; lay ^= 1; }
       score = sc / 12; if (sc / 12 < .25f) { lap(3); return 0; }
       const int first = e[1] > e[0]; if (lay && e[first] < 3 * e[!first]) return -1;  // both combs on: two antennas send, not for this way
-      { const double sl = std::atan2(aci, acr) / 18; port_ = first; early_ = -float(sl * N / (2 * M_PI)) - G; std::complex<double> ph = 1, d = std::polar(1., -sl); for (int i = 0; i < KN; i++) { tr[i] = hf(ph.real()); ti[i] = hf(ph.imag()); ph *= d; } }
+      { const double sl = std::atan2(aci, acr) / 18; std::complex<double> ph = 1, d = std::polar(1., -sl); for (int i = 0; i < KN; i++) { tr[i] = hf(ph.real()); ti[i] = hf(ph.imag()); ph *= d; } }
       for (int k = 0; k < 12; k++) equalise(2 + 12 * g + k, k, first ^ (k & 1));
       lap(3); sync = true;
       if (hint_bpsk) { float x = 0, y = 0; for (int i = 0; i < 2 * ND; i += 8) { const hv a = vmn(vab(ld(sr + i)), all(2)), b = vmn(vab(ld(si + i)), all(2)); x += sum(a * a); y += sum(b * b); } if (std::abs(x - y) > .5f * (x + y)) { robust = true; return 0; } }
@@ -284,61 +231,6 @@ public:
   static int first_pilot(int lay, int r) { return (8 + (lay ? 3 * (r / 2) : 6 * r)) % 9; }
 
 private:
-  // QPSK, which is what we ask the VTX for, in one go: every symbol from the samples to its soft bits before the next one begins, so that nearly nothing has to be kept in memory. What is known from the block before is
-  // taken as given: the pilots' layout, the sending antenna, and where the window lies. Afterwards it is looked at whether that was right. 1: done, 0: nothing to read in it, -1: not as expected, so the long way.
-  int port_ = -1; float early_ = 0; alignas(16) hf ur[ND + 16], ui[ND + 16];      // port_: -1 not known. early_: samples by which the window begins later than G before the symbol
-  template <class S> int quick(const S &in, int64_t a0, int b, int g, BlockResult &B, float &score, bool &sync, bool bpsk) {
-    const int at = std::clamp(int(std::lround(early_)), -10, 10), first = port_; double acr = 0, aci = 0; float e[2] = {0, 0}, sc = 0, xx = 0, yy = 0, ev = 0, mean = 0, qs = scale[2] > 0 ? scale[2] : 0;
-    for (int again = 0; again < 2; again++) { acr = aci = 0; e[0] = e[1] = sc = xx = yy = ev = mean = 0;
-      for (int k = 0; k < 12; k++) { const int r = 2 + 12 * g + k;
-        // The first 16 samples go to the end: that takes out the slope over the carriers which the early window gives
-        resample(in, a0 + r * L + CP - G + at, N, [&](int i, hv x, hv y) { const hv u = ld(rr + i), v = ld(ri + i); const int to = i < G ? i + N - G : i - G; st(ar + to, x * u - y * v); st(ai + to, x * v + y * u); });
-        lap(1); F.fft.run(ar, ai, fr, fi); { const int s = (b - 864) & (N - 1); std::memcpy(fr + N, fr, 1800 * sizeof(hf)); std::memcpy(fi + N, fi, 1800 * sizeof(hf)); lap(2); 
-          lay ? soft<1>(fr + s, fi + s, r, first ^ (k & 1), q, qs, acr, aci, sc, e, xx, yy, ev, mean) : soft<0>(fr + s, fi + s, r, first ^ (k & 1), q, qs, acr, aci, sc, e, xx, yy, ev, mean); }
-        lap(3); if (k == 3 && sc / 4 < .3f) return -1; }
-      score = sc / 12; if (score < .4f || (lay && e[first] < 3 * e[!first])) return -1;
-      const float d = float(std::atan2(aci, acr) / 18 * N / (2 * M_PI)); if (std::abs(d) > 2.5f) return -1; early_ -= .25f * d;
-      if (bpsk && std::abs(xx - yy) > .5f * (xx + yy)) { sync = true; robust = true; return 0; }
-      const float want = 20 / std::max(mean / 12, 1e-6f); scale[2] = want; if (qs > 0 && want < 1.4f * qs && want > qs / 1.4f) break; qs = want; }
-    sync = true; B.block = g; B.nsym = 12; B.bits = 2; B.evm = float(10 * std::log10(ev / (64 * 12) + 1e-9)); ldpc(B); if (B.words == 16) record(B); lap(5); return 1;
-  }
-  // One symbol of that: z are its carriers. The pilots, the channel, the noise for every 24 carriers, the soft bits.
-  template <int Y> void soft(const hf *zr_, const hf *zi_, int r, int port, int8_t *q_, float qs, double &acr, double &aci, float &sc, float *e, float &xx, float &yy, float &ev, float &mean) {
-    constexpr int SP = Y ? 18 : 9, ST = Y ? 2 : 1, M = NP / ST; const int c = first_pilot(Y, r), o = Y ? port ^ (c & 1) : 0, pr3 = (r - 2) / 2, row = Y ? (2 * pr3 + (((5 >> (pr3 % 3)) & 1) ^ port)) % 12 : (r - 2) % 12, a = pr3 % 3 == 1 ? 1 : -1; const float *sg = F.D.sg[Y][r];
-    alignas(16) float pr[2][NP / 2 + 4], pi[2][NP / 2 + 4]; for (int p = 0; p < NP; p += 2) { pr[0][p / 2] = float(zr_[c + 9 * p]) * sg[p]; pi[0][p / 2] = float(zi_[c + 9 * p]) * sg[p]; pr[1][p / 2] = float(zr_[c + 9 * p + 9]) * sg[p + 1]; pi[1][p / 2] = float(zi_[c + 9 * p + 9]) * sg[p + 1]; }
-    float x_ = 0, y_ = 0, en[2] = {0, 0}; for (int h = 0; h < 2; h++) { const float *u = pr[h], *v = pi[h]; float s = 0, t = 0, w = 0; for (int p = 0; p < NP / 2; p++) w += u[p] * u[p] + v[p] * v[p]; for (int p = 1; p < NP / 2; p++) { s += u[p] * u[p - 1] + v[p] * v[p - 1]; t += v[p] * u[p - 1] - u[p] * v[p - 1]; } x_ += s; y_ += t; en[h] = w; e[((c + h) & 1) ^ (r & 1)] += w; }
-    acr += x_; aci += y_; sc += std::sqrt(x_ * x_ + y_ * y_) / std::max(en[0] + en[1], 1e-20f);
-    alignas(16) float vr[M + 8], vi[M + 8], hr[M + 8], hi[M + 8]; if (Y) { std::memcpy(vr, pr[o], sizeof(float) * M); std::memcpy(vi, pi[o], sizeof(float) * M); } else for (int p = 0; p < NP; p++) { vr[p] = pr[p & 1][p / 2]; vi[p] = pi[p & 1][p / 2]; }
-    { const float w0 = F.fitc[4], w1 = F.fitc[3], w2 = F.fitc[2], w3 = F.fitc[1], w4 = F.fitc[0]; for (auto [v, h] : {std::pair(vr, hr), std::pair(vi, hi)}) for (int j = 4; j < M - 4; j++) h[j] = w0 * v[j] + w1 * (v[j - 1] + v[j + 1]) + w2 * (v[j - 2] + v[j + 2]) + w3 * (v[j - 3] + v[j + 3]) + w4 * (v[j - 4] + v[j + 4]); }
-    for (int k = 0; k < 8; k++) { const int j = k < 4 ? k : M - 8 + k, lo = k < 4 ? 0 : M - 9; const float *w = F.D.sgc[k < 4 ? j : NP - M + j]; float x = 0, y = 0; for (int t = 0; t < 9; t++) { x += w[t] * vr[lo + t]; y += w[t] * vi[lo + t]; } hr[j] = x; hi[j] = y; }
-    float nv = 0; for (int j = 0; j < M; j++) nv += (vr[j] - hr[j]) * (vr[j] - hr[j]) + (vi[j] - hi[j]) * (vi[j] - hi[j]); nv = nv / M + 1e-7f;
-    alignas(16) hf Hr[KN + 48], Hi[KN + 48]; const int k0 = c + 9 * o; { const hv x = all(hr[0]), y = all(hi[0]); for (int i = 0; i < k0; i += 8) { st(Hr + i, x); st(Hi + i, y); } }
-    static const hv t0 = {0, hf(1. / SP), hf(2. / SP), hf(3. / SP), hf(4. / SP), hf(5. / SP), hf(6. / SP), hf(7. / SP)}; const hv t1 = t0 + all(8.f / SP), t2 = t0 + all(16.f / SP);
-    for (int j = 0; j < M; j++) { const float dr = j + 1 < M ? hr[j + 1] - hr[j] : 0, di = j + 1 < M ? hi[j + 1] - hi[j] : 0; const hv x = all(hr[j]), y = all(hi[j]), u = all(dr), v = all(di); hf *p = Hr + k0 + SP * j, *w = Hi + k0 + SP * j; st(p, x + u * t0); st(p + 8, x + u * t1); st(w, y + v * t0); st(w + 8, y + v * t1); if (Y) { st(p + 16, x + u * t2); st(w + 16, y + v * t2); } }
-    // The carriers times the channel, without dividing by its strength: for QPSK the soft bits need just that. The pilots are left out on the way.
-    const hf *S = &F.sign[31 - r % 32]; auto times = [&](int i, int to) { const hv x = ld(Hr + i), y = ld(Hi + i), g = ld(S + i), u = ld(zr_ + i) * g, v = ld(zi_ + i) * g; st(ur + to, u * x + v * y); st(ui + to, v * x - u * y); };
-    for (int h = 0; h < 2; h++) { const int f = 865 * h, c_ = c - h, to = 768 * h; times(f, to); int i = f + c_ + 1, t = to + c_; for (int k = 0; k < 96; k++, i += 9, t += 8) times(i, t); }
-    alignas(16) float P[64], er[72], ww[M]; for (int j = 0; j < M; j++) ww[j] = hr[j] * hr[j] + hi[j] * hi[j];      // the strength in the middle of every 24 carriers, from the pilots around it
-    for (int g = 0; g < 64; g++) { const int i = 27 * (g & 31) + 865 * (g >> 5) + 13 - k0, j = i < 0 ? 0 : i / SP; P[g] = std::max(.5f * (ww[std::min(j, M - 1)] + ww[std::min(j + 1, M - 1)]), 1e-3f); }
-    const hv one = all(1), two = all(2);
-    for (int g8 = 0; g8 < 64; g8 += 8) { hv s8[8]; for (int g = g8; g < g8 + 8; g++) { const hv m = all(1.4142136f / P[g]); hv s = all(0); for (int i = 24 * g; i < 24 * g + 24; i += 8) { const hv x = vab(ld(ur + i)) * m - one, y = vab(ld(ui + i)) * m - one; s += vmn(x * x + y * y, two); } s8[g - g8] = s; }
-      const hv t = sums(s8); for (int i = 0; i < 8; i++) er[g8 + 1 + i] = float(t[i]) / 48; }
-    er[0] = er[1]; er[65] = er[64]; const float sn = Y && (r & 1) ? float(port ? -a : a) : 1, sI = Y && (r & 1) ? -sn : sn;      // the odd row of a pair is turned back
-    int8_t *q0 = q_ + row * ND * 2, *q1 = q0 + ND; hv mm = all(0);
-    if (row < 2) { hv x_2 = all(0), y_2 = all(0); for (int g = 0; g < 64; g++) { const hv w = all(1 / P[g]), x = vmn(vab(ld(ur + 24 * g + 8)) * w, two), y = vmn(vab(ld(ui + 24 * g + 8)) * w, two); x_2 += x * x; y_2 += y * y; } xx += sum(x_2); yy += sum(y_2); }
-    for (int g = 0; g < 64; g++) { const float nl = std::max({.25f * (er[g] + er[g + 2]) + .5f * er[g + 1], nv / P[g], 2e-4f}), k = std::min(2.8284271f / (P[g] * nl), 60000.f); ev += er[g + 1];
-      { const hv u = all(k); mm += vmn(vab(ld(ur + 24 * g + 8)) * u, all(60)) + vmn(vab(ld(ui + 24 * g + 8)) * u, all(60)); }
-      const float ks = std::min(k * qs, 60000.f); const hv ky = all(ks * sI), kz = all(-ks * sn); for (int i = 24 * g; i < 24 * g + 24; i += 8) { small(ld(ur + i) * kz, q0 + i); small(ld(ui + i) * ky, q1 + i); } }
-    mean += sum(mm) / (64 * 16);
-  }
-  // To an odd number from -63 to 63, so never 0
-  static inline void small(hv v, int8_t *o) {
-#if defined(__aarch64__)
-    int8x8_t z = vqmovn_s16(vcvtnq_s16_f16((float16x8_t)v)); vst1_s8(o, vorr_s8(vmax_s8(vmin_s8(z, vdup_n_s8(63)), vdup_n_s8(-63)), vdup_n_s8(1)));
-#else
-    for (int i = 0; i < 8; i++) o[i] = int8_t(std::clamp(int(std::nearbyint(float(v[i]))), -63, 63) | 1);
-#endif
-  }
   void equalise(int r, int k, int port) { lay ? equal<1>(r, k, port) : equal<0>(r, k, port); }
   // One symbol: channel from the pilots that are on (96, or all 192 with one antenna), straight lines between them; the carriers go into sr/si in their row's place.
   template <int Y> void equal(int r, int k, int port) {
@@ -422,9 +314,9 @@ private:
     return n > 4096 * 47 / 100;
   }
   // The checks come in runs of 96 or more with 6 or 7 bits each.
-  template <int NE, bool FIRST> bool hold(int c, int n, const uint16_t *&E, b16 &bad) const {
-    const b16 zero = v_set(0); for (int e = c + n; c < e; c++, E += NE) { b16 t = tot[E[0]], p = v_xor(T.target[c] ? v_set(-1) : zero, t), m = FIRST ? zero : v_abs(t); for (int k = 1; k < NE; k++) { t = tot[E[k]]; p = v_xor(p, t); if (!FIRST) m = v_min(m, v_abs(t)); }
-      bad = v_or(bad, v_signs(p)); if (!FIRST) bad = v_or(bad, v_eq(m, zero)); if ((c & 31) == 31 && v_all(bad)) return false; } return true;
+  template <int NE> bool hold(int c, int n, bool first, const uint16_t *&E, b16 &bad) const {
+    const b16 zero = v_set(0); for (int e = c + n; c < e; c++, E += NE) { b16 t = tot[E[0]], p = v_xor(T.target[c] ? v_set(-1) : zero, t), m = v_abs(t); for (int k = 1; k < NE; k++) { t = tot[E[k]]; p = v_xor(p, t); m = v_min(m, v_abs(t)); }
+      bad = v_or(bad, v_signs(p)); if (!first) bad = v_or(bad, v_eq(m, zero)); if ((c & 31) == 31 && v_all(bad)) return false; } return true;
   }
   template <int NE, bool FIRST> void round(int c, int n, const uint16_t *&E, b16 *&ms) {
     const b16 cap = v_set(63), zero = v_set(0), minus = v_set(-1); b16 *const to = tot.data();
@@ -436,10 +328,10 @@ private:
       for (int k = 0; k < NE; k++) { const b16 nm = v_neg_if(v_xor(sg, t[k]), v_sel(v_eq(ab[k], m1), r2, r1)); ms[k] = nm; to[E[k]] = v_add(t[k], nm); } }
   }
   void words16(const uint32_t *g, int base, BlockResult &B) {
-    const b16 zero = v_set(0); alignas(16) int8_t t16[16]; if (g) for (int i = 0; i < 2304; i++) tot[i] = v_load(rows + g[i]);
+    const b16 zero = v_set(0); alignas(16) int8_t t16[16]; for (int i = 0; i < 2304; i++) tot[i] = v_load(rows + g[i]);
     b16 bad = zero;
     for (int it = 0;; it++) {
-      bad = zero; { const uint16_t *E = F.edge.data(); for (const auto &u : F.runs) if (!(it ? u.edges == 6 ? hold<6, false>(u.from, u.n, E, bad) : hold<7, false>(u.from, u.n, E, bad) : u.edges == 6 ? hold<6, true>(u.from, u.n, E, bad) : hold<7, true>(u.from, u.n, E, bad))) break; }
+      bad = zero; { const uint16_t *E = F.edge.data(); for (const auto &u : F.runs) if (!(u.edges == 6 ? hold<6>(u.from, u.n, !it, E, bad) : hold<7>(u.from, u.n, !it, E, bad))) break; }
       if (!it && v_all(bad) && chance(F.edge.data())) break;                             // the wrong modulation, or nothing there
       if (!v_any(bad) || it == ITER) break;
       const uint16_t *E = F.edge.data(); b16 *ms = msg.data();
@@ -448,21 +340,7 @@ private:
     v_store(t16, bad); for (int w = 0; w < 16; w++) B.words += !t16[w];
     const b16 one = v_set(1); for (int j = 0; j < 144; j++) { b16 a = zero; for (int k = 0; k < 8; k++) { const b16 s = v_signs(tot[F.bitat[8 * j + k]]); a = v_or(v_dbl(a), v_and(s, one)); } v_store(t16, a); for (int w = 0; w < 16; w++) packed[base + w][j] = uint8_t(t16[w]); }
   }
-  // The same for QPSK without the way through `rows`: its 16 codewords fill one vector, which only has to be turned round and put where the code wants it.
-  void line_up2() {
-    #if defined(__aarch64__)
-    static const uint8_t ramp[32] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-    #endif
-    for (int b = 0; b < 2; b++) for (int r = 0; r < 1152; r += 16) { alignas(16) int8_t t[16][16]; const int8_t *in[16]; for (int k = 0; k < 16; k++) { const int f = k * 1152 + r; in[k] = q + (f / 1536 * 2 + b) * ND + 1520 - f % 1536; } turn(in, t[0], 16);
-      const uint16_t *to = &F.home[size_t(b * 1152 + r)]; for (int i = 0; i < 16; i++) { const int h = to[i];
-    #if defined(__aarch64__)
-        tot[size_t(h >> 4)] = vqtbl1q_s8(vld1q_s8(t[i]), vld1q_u8(ramp + (h & 15)));
-    #else
-        int8_t d[32]; std::memcpy(d, t[i], 16); std::memcpy(d + 16, t[i], 16); tot[size_t(h >> 4)] = v_load(d + (h & 15));
-    #endif
-      } }
-  }
-void ldpc(BlockResult &B) { B.words = 0; if (B.bits == 2) { line_up2(); words16(nullptr, 0, B); return; } line_up(B.bits); for (int g = 0; g < 8 * B.bits; g += 16) words16(F.take[B.bits / 2 - 1].data() + size_t(g / 16) * 2304, g, B); }
+void ldpc(BlockResult &B) { B.words = 0; line_up(B.bits); for (int g = 0; g < 8 * B.bits; g += 16) words16(F.take[B.bits / 2 - 1].data() + size_t(g / 16) * 2304, g, B); }
   void record(BlockResult &B) const {
     const int nw = 8 * B.bits, nr = nw / 2, turn = B.bits == 6 ? 28 : 0; uint8_t o[24 * 288]; for (int w = 0; w < nw; w++) for (int j = 0; j < 144; j++) o[w * 144 + j] = packed[(w + turn) % nw][j] ^ F.pn[size_t(w) * 144 + j];
     for (int r = 1; r < nr; r++) if (std::memcmp(o, o + r * 288, 8)) return;

@@ -25,29 +25,29 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 |---|---|
 | KOOKABURRA entry in the aircraft list | Working |
 | Receiving with the goggles' own radio | Working |
-| Keeping the VTX sending, using the goggles' own Wi-Fi chip | Working in a short test |
-| Live 720p picture in the goggles | Working in a short test |
-| Stable link | Better, not finished. Version 29 kept its sensitivity in range and found the VTX again by itself after a power cut, about 13 s after its signal was back. One gap of about 0.3 s, cause not certain; version 30 keeps its logs in memory while it runs and records what the goggles did at such a moment |
-| Processor headroom | Small: 0–12 % idle in versions 31 and 32, and once it reaches 0 the delay grows and blocks go missing. Version 36 needs about 30 % less computing for a block, by an estimate on a PC, and leaves out a stretch instead of falling behind; not measured on goggles yet |
-| Recording to the SD card | New in version 36, tested on a PC only |
+| Keeping the VTX sending, using the goggles' own Wi-Fi chip | Working. Longest connection so far about 4 minutes, ended by a battery change |
+| Live 720p picture in the goggles | Working in bench tests of up to 11 minutes |
+| Stable link | Good once the picture is there. **Connecting is not:** the VTX often drops out just as its video should begin, and is away for about 20 s then. Finding it again after a battery change can take 30 to 60 s. Being worked on |
+| Processor headroom | Very small: 0–4 % idle with a picture |
 | Full-screen picture | Working in a short test with version 29, using the goggles' 2D graphics chip. Falls back to the 1:1 picture |
 | Signal strength, VTX voltage and temperature, Betaflight OSD in the picture | Working in a short test with version 31. The strength is in dB from a zero of its own, not calibrated dBm |
 | Range | A few rooms so far. At the far end the goggles still heard the VTX with 13–15 dB, but the VTX heard the goggles with only 2–3 dB, and the link dropped for about 2 s |
-| Menu in the goggles (press the joystick): VTX power, power bypass, goggle power | New in version 32; its result on real goggles is not confirmed yet |
-| Binding | The goggles learn the VTX's ID when its bind button is pressed; tried only against recordings and an emulated Wi-Fi chip |
+| Menu in the goggles (press the joystick): recording, goggle power, what is shown | Working. The VTX's own power is not in it any more: set that on the GX or through the flight controller. Changing it from here made the VTX drop out in a test |
+| Recording to the SD card, by itself while the craft is armed | New in version 39, tested on a PC only |
+| Binding | Working: the goggles learn the VTX's ID when its bind button is pressed |
 | Changing the VTX channel from the goggles | Planned |
 
 ### Measured on real goggles
 
-Three sessions on 27 December 2026, on 5805 MHz:
+Sessions on 27 and 28 December 2026, on 5805 MHz:
 
-| | Version 27 | Version 29 | Version 31 |
-|---|---|---|---|
-| Picture | 1280×720, H.265 | the same, on the full panel | the same |
-| Frame rate while locked | mostly 90–100 fps | mostly 95–105 fps | mostly 95–105 fps |
-| Radio to display, median | 43 ms | 28 ms | 12 ms |
-| Radio to display, 95th percentile | 114 ms | 84 ms | 78 ms |
-| Longest connection | about 31 s | about 24 s | about 64 s |
+| | Version 27 | Version 29 | Version 31 | Version 37 |
+|---|---|---|---|---|
+| Picture | 1280×720, H.265 | the same, on the full panel | the same | the same |
+| Frame rate while locked | mostly 90–100 fps | mostly 95–105 fps | mostly 95–105 fps | mostly 95–105 fps |
+| Radio to display, median | 43 ms | 28 ms | 12 ms | 15 ms |
+| Radio to display, 95th percentile | 114 ms | 84 ms | 78 ms | 77 ms |
+| Longest connection | about 31 s | about 24 s | about 64 s | about 224 s |
 
 "Radio to display" is not glass-to-glass latency: it leaves out the camera and the VTX.
 
@@ -66,7 +66,7 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 
 - G3 goggles on firmware **01.00.1600**
 - [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) with its PC Display mod
-- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S, also tried with a 2S one)
+- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S; others are untested)
 
 The radio program from OpenOFDM 0.2.3 is included, so OpenOFDM itself does not have to be installed.
 
@@ -102,28 +102,26 @@ To take off tinkerglass and all of its mods at once, use its **Uninstall and rem
 2. Close OpenOFDM and PC Display, and turn off Wi-Fi, hotspot and Screen Cast on the goggles.
 3. Open *Select Aircraft* and choose **KOOKABURRA**.
 4. The first time, press the VTX's bind button when the goggles say *Looking for your VTX*. They remember it from then on.
-5. Press the joystick for VTX power, power bypass, goggle power, recording and saved data. BACK ends it.
+5. Press the joystick for recording, goggle power, what is shown, and saved data. BACK ends it.
 
 If the normal radio does not come back afterwards, restart the goggles.
 
 ### Recording
 
-Set *Record to SD card* to **ON** for this session, or to **ALWAYS**. The video goes into the folder `Kookaburra` on the goggles' SD card, as `KOOKA_0001.mp4` and so on (H.265, 720p, without the OSD). A power cut costs about the last second. If the card is too slow, pictures are missing in the file, but the live picture does not wait for it.
+Recording begins by itself when you arm and stops about 3 seconds after you disarm. In the menu, *Record to SD card* can also be **OFF**, or **ON** for whenever there is a picture. **REC** and the time stand in the signal readout meanwhile.
 
-*Saved data* does not delete recordings.
-
-### If the picture drops out
-
-- Look at the VTX's voltage in the readout: yellow is under 3.4 V a cell, red under 3.2 V. A VTX that runs short of power restarts, which takes about 20 seconds. Kookaburra goes on calling it meanwhile.
-- Change the VTX's power on the bench only. The menu refuses it while the craft is armed.
+- **Unplug the USB cable.** While the goggles are connected to a PC, they hand their SD card to it and cannot record. The readout says **UNPLUG USB** then.
+- The files are in the folder `Kookaburra` on the card, as `KOOKA_0001.mp4` and so on: H.265, 720p, without the OSD. If your player does not open them, try VLC.
+- A power cut costs about the last second. If the card is too slow, pictures are missing in the file, but the live picture does not wait for it.
+- *Saved data* does not delete recordings.
 
 ### Reporting a test
 
-Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`; `flight.log` beside it is a short version that also survives a power cut. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
 
 ### The Windows helper
 
-`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. There is no download, so build it first (see Building).
+`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. A built copy lies in this repository, [`Kookaburra-Helper.exe`](Kookaburra-Helper.exe), a test build of version 39. Windows may warn about it, because it is not signed. You can also build it yourself (see Building).
 
 ## This software transmits
 

@@ -4,6 +4,7 @@
 set -e; cd "$(dirname "$0")/.."; B=${1:-bin/kooka-core-linux}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 share() { $RUN $B -j 2 decode "$1" 2>/dev/null | sed -n 's/^blocks.*(\([0-9]*\)\..*/\1/p'; }
 need() { [ "$2" -ge "$3" ] && echo "ok   $1: $2 %" || { echo "FAIL $1: $2 %, need $3"; exit 1; }; }
+g++ -std=c++20 -O1 -Isrc -o $T/armed test/armed_test.cpp && $T/armed | grep -q "arming tests ok" && echo "ok   arming: status, screen and noise" || { echo "FAIL arming"; exit 1; }
 for x in "2 9" "4 14" "6 20"; do set -- $x; bin/kooka-core-linux make $T/a.iqp -m $1 -s $2 -n 12 >/dev/null; need "$1 bits per carrier at $2 dB" "$(share $T/a.iqp)" 99; done
 for x in "2 9" "4 14" "6 20"; do set -- $x; bin/kooka-core-linux make $T/a.iqp -m $1 -s $2 -n 12 -a 2 >/dev/null; need "two-antenna pilots, $1 bits per carrier" "$(share $T/a.iqp)" 99; done
 for f in -900 -533 471 1100; do bin/kooka-core-linux make $T/a.iqp -m 4 -s 16 -n 14 -f $f >/dev/null; need "receiver $f kHz beside the channel" "$(share $T/a.iqp)" 99; done

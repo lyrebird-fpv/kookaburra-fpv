@@ -61,7 +61,7 @@ public:
   bool peek(uint32_t at, uint32_t *to, uint8_t words) { uint8_t p[9] = {1}; const uint32_t n = words; std::memcpy(p + 1, &at, 4); std::memcpy(p + 5, &n, 4); std::vector<uint8_t> d; if (!cmd(PEEK, p, 9, &d)) return false; if (d.size() < size_t(words) * 4) { why = "too little memory came back"; return false; } std::memcpy(to, d.data(), size_t(words) * 4); return true; }
   bool poke(uint32_t at, uint32_t v) { uint8_t p[9] = {1}; std::memcpy(p + 1, &at, 4); std::memcpy(p + 5, &v, 4); return cmd(POKE, p, 9); }
 };
-static constexpr uint32_t OWN[4] = {0x54415641, 0x33475241, 0x4e574f2d, 0x5441442d};   // "KOOKAG3-OWN-DAT"
+static constexpr uint32_t OWN[4] = {0x54415641, 0x33475241, 0x4e574f2d, 0x5441442d};   // 16 bytes to know our own test packets by
 // The packets of the long-packet test. rec: the recording that is being made; log: its recorder's; stop: a file that ends everything.
 inline int wifi_send(const char *rec, const char *log, const char *stop, bool wide) {
   signal(SIGPIPE, SIG_IGN); using C = std::chrono::steady_clock; const auto t0 = C::now(); auto ms = [&] { return std::chrono::duration<double, std::milli>(C::now() - t0).count(); }; auto nap = [](double m) { std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(m)); };
@@ -270,20 +270,17 @@ inline int wifi_call(const std::vector<avrx::BeaconMessage> &msgs, const std::ve
       auto age = [&]() -> double { return heard_now().any * 1e3; };
       auto leg = [&](size_t set, auto &&over) { if (set != now) { if (!fast(more[set].at, more[set].w)) { bad("the next signals did not get into the chip"); uint32_t alive = 0; if (!n.peek(0x182d38, &alive, 1)) stuck = true; return false; } now = set; }
         if (!n.poke(S + 4 * TOT, LEASE) || !n.poke(S + 4 * DONE, 0) || !n.poke(S + 4 * STOP, 0) || !call(first ? "\2\0\0\0" : "\4\0\0\0", "the program did not send")) return false; first = false;
-        const double b = ms(); uint32_t seen = 0; double moved = b, heard = -1; bool asked = false; for (;;) { nap(heard >= 0 && ms() - b > 8000 && ms() - heard > 5000 ? 120 : 40);      /* while all is well it is enough to look now and then: every look costs time */ if (!n.peek(S, h, 24)) { stuck = true; break; } if (h[DONE] && !h[DESC]) break; const double t = ms(); if (h[SENT] != seen) { seen = h[SENT]; moved = t; } else if (t - moved > (slow ? 4000 : 1000)) { stuck = true; break; }
+        const double b = ms(); uint32_t seen = 0; double moved = b, heard = -1; bool asked = false; for (;;) { nap(40); if (!n.peek(S, h, 24)) { stuck = true; break; } if (h[DONE] && !h[DESC]) break; const double t = ms(); if (h[SENT] != seen) { seen = h[SENT]; moved = t; } else if (t - moved > (slow ? 4000 : 1000)) { stuck = true; break; }
           if (asked) continue; if (!n.poke(S + 4 * TOT, h[SENT] + LEASE)) { stuck = true; break; } const double q = age(); if (q < 1000) alone = t; if (q < 250) { if (heard < 0) heard = t; } else heard = -1; if (there(stop) || t > end || (live->idle > 0 && t - alone > 1e3 * live->idle)) told = true; if (told || over((t - b) / 1e3, heard < 0 ? 0 : (t - heard) / 1e3, q / 1e3)) { asked = true; n.poke(S + 4 * STOP, 1); } }
         sum2 += h[SENT]; late += h[LATE]; worst = std::max(worst, h[WORST]); if (!stuck && !asked) { bad("the sending ended by itself"); return false; } return !stuck && !h[ISR]; };
       auto say = [&](const char *w, const char *word) { std::printf("%.0f ms: state: %s\n", ms(), w); if (!live->state) return; const std::string t = std::string(live->state) + ".new"; if (FILE *f = std::fopen(t.c_str(), "w")) { std::fprintf(f, "%s\n", word); std::fclose(f); std::rename(t.c_str(), live->state); } }; std::printf("%.0f ms: calling\n", ms());
-      const size_t LINK = live->bind ? 4 : 0; size_t ON = live->bind ? 3 : 1; bool bound = !live->bind, back2 = false; uint32_t ours = live->vtx; double gone = -1e9; int vain = 0;      /* when the link was lost; how many times in a row there was a signal but never a picture */ auto dwell = [&] { static const double w[] = {.5, 1.5, 3}; return w[vain % 3]; };
+      const size_t LINK = live->bind ? 4 : 0; size_t ON = live->bind ? 3 : 1; bool bound = !live->bind, back2 = false; uint32_t ours = live->vtx;
       while (good && !told) {
         if (live->both) { bool there2 = false, found = false; uint32_t id = 0; say("looking for the VTX", "look");
           while (good && !told && !there2 && !found) {
-            // A VTX that was there a moment ago has most likely restarted, which takes 20 s: then its own calls go on for that long, before one in bind mode is asked for.
-            const bool wait = ms() - gone < 5000; if (ours) good = leg(4, [&](double t, double q, double) { there2 = t > 1.1 && q > dwell(); return there2 || t > (wait ? 26 : 12); });
+            if (ours) good = leg(4, [&](double t, double q, double) { there2 = t > 1.1 && q > .3; return there2 || t > 12; });
             // Any VTX in bind mode. It says its ID with every answer; if that cannot be read within 4 s, it is taken for the one that we know.
-            if (good && !told && !there2) good = leg(0, [&](double t, double q, double) { id = heard_now().vtx; found = t > 1 && ((q > .5 && id) || (q > 4 && ours)); return found || t > (ours ? 10 : 30); });
-            // The one that is ours answers these calls as well after a start. It need not be bound again: only if it does not take its own calls.
-            if (good && !told && found && id && id == ours) { std::printf("%.0f ms: it is the one that is ours\n", ms()); good = leg(4, [&](double t, double q, double) { there2 = t > 1.1 && q > dwell(); return there2 || t > 5; }); if (there2) found = false; } }
+            if (good && !told && !there2) good = leg(0, [&](double t, double q, double) { id = heard_now().vtx; found = t > 1 && ((q > .5 && id) || (q > 4 && ours)); return found || t > (ours ? 10 : 30); }); }
           if (!good || told) break; ON = 5;
           if (found) {
             if (id && id != ours) {      // its own calls are made while the general ones go on
@@ -296,7 +293,7 @@ inline int wifi_call(const std::vector<avrx::BeaconMessage> &msgs, const std::ve
           say("found, taking it over", "take"); good = leg(1, [&](double t, double, double) { return t > 2; }); if (!good || told) break;
           say("waiting for it to restart", "back"); found = false; good = leg(2, [&](double t, double q, double) { found = t > 2 && q > .3; return found || t > 25; }); if (!good || told) break; if (!found) { say("it did not come back, once more", "look"); if (back2) { bad("the VTX did not come back"); break; } back2 = true; continue; } bound = true; }
         else { say("looking for the VTX", "look"); good = leg(LINK, [&](double t, double q, double) { return t > 1.1 && q > .3; }); if (!good || told) break; }
-        say("connected", "on"); const double b = ms(); bool seen = false; auto dropped = [&](double t, double q) { const double v = heard_now().video; if (v < t - .5) seen = true; return (t > 5 && (q > 2.5 || (t > 6 && v > 4))) || (!seen && t > 3 && q > 1.5); };
+        say("connected", "on"); const double b = ms(); auto dropped = [&](double t, double q) { return t > 5 && (q > 2.5 || (t > 6 && heard_now().video > 4)); };
         for (int last = 0;;) {      // a setting for the VTX goes out in the same calls, until it answers, 8 s at most
           std::string what; int number = 0; auto wanted = [&] { if (!live->ask || !live->both) return false; char w[32] = ""; int k = 0; if (FILE *f = std::fopen(live->ask, "r")) { if (std::fscanf(f, "%d %31s", &k, w) != 2) k = 0; std::fclose(f); } if (!k || k == last) return false; number = k; what = w; return true; }; bool want = false;
           good = leg(ON, [&](double t, double, double q) { return dropped(t, q) || (ms() - b > 3000 && q < .3 && (want = wanted())); }); if (!good || told || !want) break;
@@ -304,7 +301,7 @@ inline int wifi_call(const std::vector<avrx::BeaconMessage> &msgs, const std::ve
           if (l2.empty() || m2.size() != more.size() || m2[5].at != more[5].at || m2[5].w.size() != more[5].w.size()) { std::printf("%.0f ms: %s: the calls for it could not be made\n", ms(), what.c_str()); continue; }
           auto ok = [&] { int g = 0; if (FILE *f = std::fopen(live->link, "r")) { if (std::fscanf(f, "%*s %*s %*s %*s %d", &g) != 1) g = 0; std::fclose(f); } return g == number; };
           std::swap(more[5], m2[5]); now = 99; bool yes = false; const double c = ms(); good = leg(5, [&](double t, double, double q) { yes = ok(); return yes || t > 8 || q > 2.5; }); std::swap(more[5], m2[5]); now = 99; std::printf("%.0f ms: %s: %s after %.1f s, its calls took %.0f ms\n", ms(), what.c_str(), yes ? "answered" : "NOT answered", (ms() - c) / 1e3, c - a); if (!good || told) break; ON = 5; }
-        if (!good || told) break; say("lost", "lost"); gone = ms(); vain = seen ? 0 : vain + 1; std::printf("%.0f ms: it was there for %.0f s, %s\n", ms(), (ms() - b) / 1e3, seen ? "with a picture" : "never with a picture");
+        if (!good || told) break; say("lost", "lost"); std::printf("%.0f ms: it was there for %.0f s\n", ms(), (ms() - b) / 1e3);
         for (int i = 0; i < 48 && !there(stop); i++) nap(50); }                                // 2.4 s of silence: the VTX lets go of the old link
       if (good && told) say(there(stop) ? "ending" : "the time is over", there(stop) ? "end" : "over"); good = good && told; std::printf("all calls: %u, %u places left out, at most %u us late\n", sum2, late, worst); if (good) { r = 0; std::puts("all calls done"); } }
     else if (on) { std::printf("%.0f ms: calling\n", ms()); bool good = true; const uint32_t ev = h[EVERY] ? h[EVERY] : 1; uint32_t sum2 = 0, late = 0, worst = 0;

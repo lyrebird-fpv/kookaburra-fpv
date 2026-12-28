@@ -95,11 +95,11 @@ static void settle(void) {
 }
 /* What is written into the picture: kooka-core puts it into a page in memory (src/osd.h, the same layout), and it goes into our buffer after the stretching: lines of text, and the flight controller's screen of 53 x 20
  * characters. Only the letters and their edge are written; the picture around them is not touched and never read. */
-#define LINES 15
+#define LINES 14
 struct osd_page { uint32_t magic, seq, drawn; struct { uint32_t colour; char text[52]; } line[LINES]; uint16_t cols, rows, cell[60 * 22]; };      /* seq: odd while it is being written. drawn: we count our pictures here. colour: 0 white, 1 yellow, 2 red */
 #define OSD_WIDE 1000
 #define FONT_ONE (54 * 36 + 27 * 36)
-static const struct { int y, big; } PLACE[LINES] = { { 1000, 1 }, { 948, 1 }, { 172, 2 }, { 268, 2 }, { 376, 1 }, { 436, 1 }, { 484, 1 }, { 532, 1 }, { 580, 1 }, { 628, 1 }, { 676, 1 }, { 724, 1 }, { 772, 1 }, { 820, 1 }, { 880, 1 } };
+static const struct { int y, big; } PLACE[LINES] = { { 1000, 1 }, { 948, 1 }, { 172, 2 }, { 268, 2 }, { 384, 1 }, { 448, 1 }, { 500, 1 }, { 552, 1 }, { 604, 1 }, { 656, 1 }, { 708, 1 }, { 760, 1 }, { 812, 1 }, { 876, 1 } };
 struct span { uint32_t to; uint32_t n; const uint8_t *from; };
 static struct { struct osd_page *page; const uint8_t *font; uint64_t looked; uint32_t seq, us; int n; struct osd_page was; uint8_t y[LINES][2 * OSD_H][OSD_WIDE], c[LINES][OSD_H][OSD_WIDE]; struct span s[90000]; } O;
 extern char *getenv(const char *);
