@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="dark"><title>Kookaburra Sparrow test</title>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<style>
+:root{color-scheme:dark;--bg:#15191a;--card:#1e2425;--ink:#e8ecea;--mute:#9aa7a6;--line:#313a3b;--go:#3fc3aa;--goink:#08211c;--warn:#f0b45c;--bad:#ff8f85}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:28px 24px 60px}h1{font-size:24px;margin:0}h2{font-size:18px;margin:0}p{margin:6px 0}.m{color:var(--mute)}
+header{display:flex;gap:16px;align-items:flex-start;margin-bottom:18px}header>div{flex:1}
+.c{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:16px 18px;margin:12px 0}.c.off{opacity:.55}.c.now{border-color:var(--go)}
+.h{display:flex;gap:12px;align-items:center}.h h2{flex:1}.n{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:14px;font-weight:600}.done .n{background:var(--go);border-color:var(--go);color:var(--goink)}
+.tag{font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}.tag.tx{border-color:var(--warn);color:var(--warn)}
+.b{font:inherit;font-weight:600;border-radius:8px;padding:9px 17px;border:1px solid var(--line);background:#273031;color:var(--ink);cursor:pointer}.b.go{background:var(--go);border-color:var(--go);color:var(--goink)}.b.no{border-color:var(--bad);color:var(--bad)}.b:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}.bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;align-items:center}
+.w{border-color:var(--warn)}.x{border-color:var(--bad)}label{display:flex;gap:10px;margin:7px 0;cursor:pointer}input[type=checkbox]{width:19px;height:19px;flex:none;margin-top:3px;accent-color:var(--go)}
+#vtx{font:600 17px Consolas,monospace;width:130px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.t{font:13px/1.3 Consolas,monospace;overflow-wrap:anywhere;color:var(--go)}ul{margin:6px 0;padding-left:20px}li.b1{color:var(--bad)}
+table{border-collapse:collapse;margin-top:8px}td,th{padding:4px 18px 4px 0;text-align:left;font-weight:400}th{color:var(--mute)}td b{font-size:19px;font-variant-numeric:tabular-nums}
+.spin{width:20px;height:20px;border:3px solid var(--line);border-top-color:var(--go);border-radius:50%;animation:s 1s linear infinite;flex:none}@keyframes s{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font:13px/1.45 Consolas,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;color:var(--mute)}
+</style><main>
+<header><div><h1>Kookaburra Sparrow test</h1><p class="m">Sending through the G3’s main radio instead of its Wi-Fi chip, at 4 dBm at most. Separate from the Kookaburra Helper.</p></div><button class="b" id="lg">Open logs</button></header>
+<div id="gone" class="c x" role="alert" hidden>The test app has stopped. Close this window and start it again.</div>
+<div id="rad" class="c x" role="alert" hidden><b>Restart the goggles now.</b> Their normal radio didn’t come back by itself. A restart brings it back.<div class="bar"><button class="b" id="rst">I restarted them</button></div></div>
+<div class="c" id="conn"><div class="h"><h2 id="ct"></h2><button class="b" id="fetch" hidden>Download adb from Google</button></div><p class="m" id="cd"></p><div class="bar"><span>VTX ID</span><input id="vtx" maxlength="8" spellcheck="false" autocomplete="off" aria-label="VTX ID, 8 digits"><span class="m">The VTX that is already linked to these goggles</span></div></div>
+<div class="c now" id="run" role="status" hidden><div class="h"><div class="spin"></div><h2 id="ph"></h2><button class="b no" id="stop">Stop</button></div><p class="t" id="live"></p></div>
+<div class="c x" id="err" role="alert" hidden></div>
+<div id="steps"></div>
+<div class="c" id="cmp" hidden><h2>How well the VTX hears the goggles</h2><table><tr><th>Wi-Fi chip (step 1)<th>Main radio (last run)<th>Difference<tr><td><b id="k1"></b><td><b id="k2"></b><td><b id="k3"></b></table><p class="m">Only a fair comparison if the VTX and the goggles were in the same place both times.</p></div>
+<div class="bar"><button class="b no" id="rm">Stop and remove from the goggles</button><span class="m" id="rmn"></span></div>
+<details style="margin-top:18px"><summary>What the goggles say</summary><pre id="log"></pre></details>
+</main><script>
+const T=location.hash.slice(1),$=i=>document.getElementById(i);let S=null,bad=0,ck={},sent='';
+const say={looking:'',none:0};
+const STEPS=[['listen','Picture through the new radio program','Main radio cannot transmit','','Turn the VTX on, 1 to 2 m away. The Wi-Fi chip calls it at its low setting, as Kookaburra always does. The main radio only listens: the program loaded into it has no way to transmit. Takes about 90 seconds. Watch the goggles for a picture.'],
+['check','The protections','Amplifier off','','Asks the radio for things it has to refuse, calibrates it inside the chip, and does a 10-second practice run. The amplifier stays off. The VTX can be off. Takes about a minute.'],
+['short','First calls through the main radio, 40 seconds','Transmits, 4 dBm at most','tx','The VTX in the same place as in step 1. Watch the goggles for a picture.'],
+['long','Five minutes','Transmits, 4 dBm at most','tx','The same for longer. Press Stop at any time. Walk around with the goggles near the end if you like, on the ground only.']];
+const SAFE=['Props are off','A fan blows on the VTX','The goggles’ antennas are folded out, and nothing metal is against them'];
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':T},body:b&&JSON.stringify(b)});if(!r.ok)throw new Error((await r.text()).trim());return r}
+async function act(w){sent='';try{await api('/api/do',{What:w,Arg:$('vtx').value})}catch(e){sent=e.message}look()}
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function result(r){const d=el('div');if(!r)return d;d.append(el('p','',r.ok?'Passed.':'Not passed: '+r.why+'.'));if(r.of)d.append(el('p','m',`${r.blocks} of ${r.of} blocks read (${Math.round(100*r.blocks/r.of)} %)`+(r.snr?`, G3 hears the VTX with ${r.snr} dB`:'')+(r.hears?`, the VTX hears the G3 with ${r.hears} dB`:'')));if(r.time){d.append(el('p','t',r.time));d.append(el('p','m','A second each: # nearly all read, + some, - signal only, . nothing'))}
+if(r.bad.length||r.good.length){const u=el('ul');r.bad.forEach(x=>u.append(el('li','b1','Not good: '+x)));r.good.forEach(x=>u.append(el('li','m',x)));d.append(u)}return d}
+let shape='';function draw(){const s=S,c=s.conn,run=s.running;$('rad').hidden=!(s.radioBad||s.restart);$('run').hidden=!run;$('ph').textContent=s.phase||'Working';$('live').textContent=s.now;
+const e=sent||s.filesErr||s.err;$('err').hidden=!e||run;$('err').textContent=e?e[0].toUpperCase()+e.slice(1):'';
+const t=!s.adb?['adb is missing','The program that talks to the goggles over USB.']:{ok:['Goggles connected',c.root?(c.show?'Build '+c.build:'tinkerglass’s PC Display is missing: add it on the tinkerglass page first'):'The goggles don’t give the access that this needs. Turn on ADB in tinkerglass'],none:['Goggles not found','Turn them on, connect USB, and close every tinkerglass page'],unauthorized:['The goggles haven’t allowed this PC yet','Reconnect the cable'],offline:['The goggles don’t answer','Reconnect the cable'],several:['Two goggles are connected','Leave only one']}[c.state];$('ct').textContent=t[0];$('cd').textContent=t[1];$('fetch').hidden=!!s.adb||!s.canFetch;$('fetch').disabled=run;
+if(document.activeElement!==$('vtx')&&!$('vtx').value)$('vtx').value=s.vtx;$('rm').disabled=run||c.state!='ok';$('rmn').textContent=s.removed?'Removed. tinkerglass, your mods and the Kookaburra Helper’s files are untouched.':c.left?'':'Nothing of this test is on the goggles.';
+const sh=JSON.stringify([s.open,s.done,s.runs,run,s.kind,c.state,c.root,c.show,ck,s.radioBad,s.restart]);if(sh!=shape){shape=sh;const f=document.activeElement&&document.activeElement.id;$('steps').replaceChildren(...STEPS.map(([k,h,g,gc,d],i)=>{const o=s.open[k],b=el('section','c'+(o?'':' off')+(s.done[k]?' done':'')+(run&&s.kind==k?' now':''));const H=el('div','h');H.append(el('div','n',s.done[k]?'✓':i+1),el('h2','',h),el('span','tag '+gc,g));b.append(H,el('p','m',o?d:'Opens after step '+i+'.'));
+if(o){let ok=true;if(gc)SAFE.forEach((x,j)=>{const l=el('label'),q=el('input');q.type='checkbox';q.id='q'+k+j;q.checked=!!ck[k+j];q.disabled=run;q.onchange=()=>{ck[k+j]=q.checked;draw()};l.append(q,el('span','',x));b.append(l);ok=ok&&ck[k+j]});const r=el('div','bar'),B=el('button','b'+(s.done[k]?'':' go'),s.done[k]?'Run again':'Start');B.id='go'+k;B.disabled=run||!ok||c.state!='ok'||!c.root||(!c.show&&k!='check')||s.radioBad||s.restart;B.onclick=()=>act(k);r.append(B);b.append(r)}
+if(!(run&&s.kind==k))b.append(result(s.runs[k]));return b}));if(f&&$(f))$(f).focus()}
+const a=s.runs.listen&&s.runs.listen.hears,z=(s.runs.long&&s.runs.long.hears)||(s.runs.short&&s.runs.short.hears);$('cmp').hidden=!(a&&z);if(a&&z){$('k1').textContent=a+' dB';$('k2').textContent=z+' dB';const v=z-a;$('k3').textContent=(v>0?'+':'')+v.toFixed(1)+' dB'}
+const L=$('log'),at=L.scrollTop+L.clientHeight>L.scrollHeight-30;L.textContent=s.log.join('\n');if(at)L.scrollTop=L.scrollHeight}
+async function look(){try{S=await(await api('/api/state')).json();bad=0;$('gone').hidden=true;draw()}catch(e){if(++bad>4)$('gone').hidden=false}}
+$('stop').onclick=()=>act('stop');$('fetch').onclick=()=>act('fetch');$('lg').onclick=()=>act('logs');$('rst').onclick=()=>act('restarted');let sure=0;$('rm').onclick=()=>{if(!sure){sure=1;$('rm').textContent='Press again to remove';setTimeout(()=>{sure=0;$('rm').textContent='Stop and remove from the goggles'},4000);return}sure=0;$('rm').textContent='Stop and remove from the goggles';act('remove')};
+look();setInterval(look,1000)
+</script></html>

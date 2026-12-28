@@ -25,6 +25,7 @@ iwnpi
 /out/
 *.exe
 !/Kookaburra-Helper.exe
+!/sparrow/Kookaburra-Sparrow-Test.exe
 *.pdb
 
 # Fetched or made by the build scripts

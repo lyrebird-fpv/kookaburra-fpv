@@ -168,13 +168,17 @@ Kookaburra builds on other people's work.
 
 See `third_party/AVATAR-OPENRX-NOTICES.md` for the full notices. If your work is used here and not credited properly, please open an issue.
 
+## Sparrow test
+
+`sparrow/` holds an experiment beside the main version: the G3's main radio calls the VTX instead of its Wi-Fi chip, at 4 dBm at most, for better range later. It has its own Windows app and has **not been tried on real goggles yet**. Read `sparrow/README.md` first.
+
 ## Licence
 
 Copyright (C) 2026 the Kookaburra FPV contributors, and the authors credited above for their parts.
 
 **Kookaburra's own code is GPL-2.0-only**, see `LICENSE`: the decoder, the live picture, the Wi-Fi chip program, the goggles' scripts and the Windows helper.
 
-Two folders are **AGPL-3.0-or-later**, see the `LICENSE` in each: `rx/` and `menu/`. They hold separate programs and the menu row, which contain code from tinkerglass and OpenOFDM, so they have to keep that licence. `test/kookaburra.test.ts` runs inside tinkerglass's own tests and has the same licence.
+Three folders are **AGPL-3.0-or-later**, see the `LICENSE` in each: `rx/`, `menu/` and `sparrow/radio/`. They hold separate programs and the menu row, which contain code from tinkerglass, OpenOFDM and tinkerglass-mod-fpvos, so they have to keep that licence. `test/kookaburra.test.ts` runs inside tinkerglass's own tests and has the same licence.
 
 Every source file names its licence at the top, except files taken over unchanged from tinkerglass and OpenOFDM. The OSD font is MIT. The decoder's tables are calculated in `third_party/tables.h`, from the published WiMAX code, three shift registers and the bit order in AVATAR-OPENRX's GPL source, which builds on MH1412's research.
 

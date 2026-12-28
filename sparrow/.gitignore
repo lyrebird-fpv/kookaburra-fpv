@@ -1,0 +1,4 @@
+bin/
+app/files/
+radio/fw/*.elf
+__pycache__/
