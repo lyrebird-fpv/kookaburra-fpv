@@ -52,10 +52,12 @@ if [ -n "$WATCH" ]; then                                 # the display first: it
   M=${KOOKA_MEM:-/dev}; rm -f "$D/kooka-pipe" "$D/kooka-radio" "$M/kooka-link"; echo start >"$M/kooka-state"; mkfifo "$D/kooka-pipe" || fail "no pipe could be made"
   PL=; rm -f "$M/kooka-wide.log"; [ ! -f "$KEEP/wide-ok" ] || [ "${FREE:-999999}" -lt 74000 ] || PL=$B/wide.so      # the whole panel, where add.sh found that it works
   # What the three programs say goes into memory while they run: a write to the storage can take a third of a second, and the samples do not wait. Copied every 20 s while there is no picture, for the case that the goggles stop.
+  # One short line a second goes to the storage all the same, a few hundred bytes every 10 s (keeper.h): it is what is left if the goggles lose their power.
+  if [ -n "$KOOKA_LOGS" ]; then FL=$KOOKA_LOGS/flight.log; else FL=$D/kooka-flight.log; fi; for i in 2 1; do [ ! -s "$FL.$i" ] || mv -f "$FL.$i" "$FL.$((i+1))"; done; [ ! -s "$FL" ] || mv -f "$FL" "$FL.1"
   for f in $LOGS; do rm -f "$D/$f" "$M/$f"; ln -s "$M/$f" "$D/$f"; done; rm -f "$M/kooka-osd" "$M/kooka-ask"; TRY=1
   while :; do
     if [ -n "$PL" ]; then export LD_PRELOAD=$PL; fi; KOOKA_OSD=$M/kooka-osd KOOKA_FONT=$B/font.bin nice -n -10 "$BR" -1 -H ${KOOKA_MENU:+-b} -s 1280x720 -p 5599 -l "$M/kooka-bridge.log" $KOOKA_BRIDGE_ARGS >/dev/null 2>&1 & BP=$!; unset LD_PRELOAD; echo "$BP" >"$D/kooka-show.pid"
-    KOOKA_SET=${KOOKA_MENU:+$KEEP/settings} KOOKA_ASK=$M/kooka-ask KOOKA_GOGGLES=$(sed -n "s/^goggles=//p" "$KEEP/settings" 2>/dev/null) KOOKA_SHOW=$(cat "$KEEP/show" 2>/dev/null || echo ro) KOOKA_OSD=$M/kooka-osd KOOKA_LINK=$M/kooka-link KOOKA_STATE=$M/kooka-state KOOKA_NOTES=$B/notes.bin nice -n -8 "$B/kooka-core" live "$D/kooka-pipe" -p 5599 -j 4 >"$D/kooka-live.log" 2>&1 & LV=$!
+    KOOKA_FLIGHT=$FL KOOKA_CARD=${KOOKA_MENU:+${KOOKA_SDCARD:-/mnt/media_rw/sdcard0}} KOOKA_SET=${KOOKA_MENU:+$KEEP/settings} KOOKA_ASK=$M/kooka-ask KOOKA_GOGGLES=$(sed -n "s/^goggles=//p" "$KEEP/settings" 2>/dev/null) KOOKA_SHOW=$(cat "$KEEP/show" 2>/dev/null || echo ro) KOOKA_OSD=$M/kooka-osd KOOKA_LINK=$M/kooka-link KOOKA_STATE=$M/kooka-state KOOKA_NOTES=$B/notes.bin nice -n -8 "$B/kooka-core" live "$D/kooka-pipe" -p 5599 -j 4 >"$D/kooka-live.log" 2>&1 & LV=$!
     i=0; while kill -0 $LV 2>/dev/null && [ $i -lt 40 ] && ! closed && ! grep -q "ready for the radio" "$D/kooka-live.log"; do sleep 1; i=$((i+1)); done
     # The first start after the goggles' menu has begun anew can be too slow for the display: once more, unless it was BACK
     [ $TRY = 1 ] && [ ! -e "$X" ] && grep -q "PC Display did not answer" "$D/kooka-live.log" && ! grep -q "Back clicked" "$M/kooka-bridge.log" 2>/dev/null || break

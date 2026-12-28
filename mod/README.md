@@ -23,5 +23,5 @@ cd ../tinkerglass && pnpm tg dev pack --dir=../kookaburra-fpv --assets=../kookab
 ## Releasing
 
 1. Put the new version into `mod.json`.
-2. Push a tag of the same version, such as `v0.35.0`. `.github/workflows/mod.yml` builds, signs and publishes the release.
+2. Push a tag of the same version, such as `v0.36.0`. `.github/workflows/mod.yml` builds, signs and publishes the release.
 3. The repository has to be public and have the topic `tinkerglass-mod`, or tinkerglass does not accept it.

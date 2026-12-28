@@ -28,7 +28,8 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 | Keeping the VTX sending, using the goggles' own Wi-Fi chip | Working in a short test |
 | Live 720p picture in the goggles | Working in a short test |
 | Stable link | Better, not finished. Version 29 kept its sensitivity in range and found the VTX again by itself after a power cut, about 13 s after its signal was back. One gap of about 0.3 s, cause not certain; version 30 keeps its logs in memory while it runs and records what the goggles did at such a moment |
-| Processor headroom | Small: 0–12 % idle in version 31, and about 15 % of the pictures were left out on the way to the panel. Version 32 gives the display more priority; not measured yet |
+| Processor headroom | Small: 0–12 % idle in versions 31 and 32, and once it reaches 0 the delay grows and blocks go missing. Version 36 needs about 30 % less computing for a block, by an estimate on a PC, and leaves out a stretch instead of falling behind; not measured on goggles yet |
+| Recording to the SD card | New in version 36, tested on a PC only |
 | Full-screen picture | Working in a short test with version 29, using the goggles' 2D graphics chip. Falls back to the 1:1 picture |
 | Signal strength, VTX voltage and temperature, Betaflight OSD in the picture | Working in a short test with version 31. The strength is in dB from a zero of its own, not calibrated dBm |
 | Range | A few rooms so far. At the far end the goggles still heard the VTX with 13–15 dB, but the VTX heard the goggles with only 2–3 dB, and the link dropped for about 2 s |
@@ -65,7 +66,7 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 
 - G3 goggles on firmware **01.00.1600**
 - [tinkerglass](https://github.com/tinkerglass-org/tinkerglass) with its PC Display mod
-- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S; others are untested)
+- A WS digital VTX on a **20 MHz** channel (developed with a WS V2 1S, also tried with a 2S one)
 
 The radio program from OpenOFDM 0.2.3 is included, so OpenOFDM itself does not have to be installed.
 
@@ -101,13 +102,24 @@ To take off tinkerglass and all of its mods at once, use its **Uninstall and rem
 2. Close OpenOFDM and PC Display, and turn off Wi-Fi, hotspot and Screen Cast on the goggles.
 3. Open *Select Aircraft* and choose **KOOKABURRA**.
 4. The first time, press the VTX's bind button when the goggles say *Looking for your VTX*. They remember it from then on.
-5. Press the joystick for VTX power, power bypass, goggle power and saved data. BACK ends it.
+5. Press the joystick for VTX power, power bypass, goggle power, recording and saved data. BACK ends it.
 
 If the normal radio does not come back afterwards, restart the goggles.
 
+### Recording
+
+Set *Record to SD card* to **ON** for this session, or to **ALWAYS**. The video goes into the folder `Kookaburra` on the goggles' SD card, as `KOOKA_0001.mp4` and so on (H.265, 720p, without the OSD). A power cut costs about the last second. If the card is too slow, pictures are missing in the file, but the live picture does not wait for it.
+
+*Saved data* does not delete recordings.
+
+### If the picture drops out
+
+- Look at the VTX's voltage in the readout: yellow is under 3.4 V a cell, red under 3.2 V. A VTX that runs short of power restarts, which takes about 20 seconds. Kookaburra goes on calling it meanwhile.
+- Change the VTX's power on the bench only. The menu refuses it while the craft is armed.
+
 ### Reporting a test
 
-Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`; `flight.log` beside it is a short version that also survives a power cut. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
 
 ### The Windows helper
 

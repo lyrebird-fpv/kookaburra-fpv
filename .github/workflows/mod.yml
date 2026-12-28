@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Builds the tinkerglass mod. A tag such as v0.35.0, the same as "version" in mod.json, also makes a release out of it.
+# Builds the tinkerglass mod. A tag such as v0.36.0, the same as "version" in mod.json, also makes a release out of it.
 name: Mod
 on:
   push:

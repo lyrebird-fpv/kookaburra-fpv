@@ -7,7 +7,7 @@ body:
       value: "Bench tests only, props off, and a fan on the VTX."
   - type: input
     id: version
-    attributes: { label: Kookaburra version, placeholder: "0.35.0" }
+    attributes: { label: Kookaburra version, placeholder: "0.36.0" }
     validations: { required: true }
   - type: input
     id: vtx
@@ -31,4 +31,4 @@ body:
     id: log
     attributes:
       label: Log
-      description: "On the tinkerglass page, make a diagnostics file under Diagnostics. Attach only session.log from its tinkerglass/run/kookaburra folder, right after the test. It holds your VTX's ID: replace that if you would rather not share it."
+      description: "On the tinkerglass page, make a diagnostics file under Diagnostics. Attach only session.log and flight.log from its tinkerglass/run/kookaburra folder, right after the test. They hold your VTX's ID: replace that if you would rather not share it."
