@@ -65,6 +65,9 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 
 ## Using the main radio (Sparrow2)
 
+> [!CAUTION]
+> **Do not run the transmitting steps (3 and 4) of the Sparrow test for now.** Its protection against an overheating radio amplifier turned out not to work: the temperatures that it showed were left over from the goggles' normal radio software. Details are in [`sparrow/README.md`](sparrow/README.md). The main version calls through the Wi-Fi chip and is not affected by this.
+
 The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a test version that calls it with the **G3's main radio** instead, the one that also receives the picture, at 4 dBm at most. On 29 December 2026 it ran on real goggles for the first time with a live picture:
 
 - **The VTX hears the goggles about 14 dB better**: 21.7 dB instead of 7.4 dB, against the Wi-Fi chip at its low setting. This was the weak side of the link. More range is likely, but not tested yet.
@@ -93,7 +96,7 @@ There are no dates for what comes next. Each step waits for the one before to wo
 **To be solved first**
 
 - [x] The picture comes back quickly after a short freeze of the goggles: about a third of a second, both times, in one run with S11
-- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. It seems to measure them only when it starts, so Sparrow ends its calls after one minute. That limit stays until this is solved
+- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. Nothing reads them while Sparrow runs, so its cut-off for an overheating amplifier does not work yet. No transmitting with the main radio until this is solved
 - [ ] What makes the goggles' software stand still is found
 - [ ] Sparrow runs from the goggles' menu entry, without a PC
 

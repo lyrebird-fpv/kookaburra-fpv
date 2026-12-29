@@ -2,6 +2,12 @@
 
 A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fpv): the G3's main radio (Sparrow2) sends the calls to the WS VTX instead of the Wi-Fi chip, at 4 dBm at most. Independent and unofficial.
 
+> [!CAUTION]
+> **Do not run steps 3 and 4 of S11 for now, nor the transmitting steps of any earlier version.**
+> The protection against an overheating radio amplifier **does not work in them**. The radio's temperature sensors are read by the normal radio software, which Sparrow replaces, and nothing reads them in its place. The temperatures that Sparrow showed were left over from the normal software and never changed during a run.
+> This was found on 29 December 2026 with a test that clears the old values first. Earlier versions of this page said that the temperature limits work. That was wrong.
+> Steps 1 and 2 do not transmit with the main radio and are not affected.
+
 > [!WARNING]
 > **For the bench only. Do not fly with this.**
 > - It has run on **one** pair of goggles with **one** VTX, for a little over three minutes of transmitting in all.
@@ -49,10 +55,11 @@ In the radio core, not to be changed from outside:
 - one call of 1.14 ms at most, and 17 % of the time at most
 - silence 0.1 s after the goggles' program last said something
 - the amplifier is checked after every call
-- the temperature limits of the original: less power from 80 °C, none from 85 °C
-- **one minute of calls at most without a new temperature reading**, and half an hour in any case
+- **one minute of calls at most without a new temperature reading**. As there never is one, that is one minute for each start of the radio
 
-The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer, and sends nothing if the radio's temperatures are not believable or its sensor program is a version it does not know. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
+**Not working:** the temperature limits of the original (less power from 80 °C, none from 85 °C) are in the program, but there is no live temperature for them to act on. See the top of this page.
+
+The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer, That sensor is a different one and does work, but it is not at the amplifier. The check of the radio's own temperatures before a start only sees what the normal software left behind. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
 
 ## Timeline
 
@@ -64,10 +71,11 @@ The USB side measures every call and refuses one that is too strong. The goggles
 | | **S4, S5**: the receiver's constant offset is taken out, and the VTX's other way of answering is understood |
 | | **S6**: a faster search that the radio cannot overtake. **First live picture through the new radio program**, about 38 s |
 | | **S7**: the search asks for the plain way of answering. The connection no longer drops at the start |
-| | **S8, S9**: the temperatures are found and read, and all protections pass on real goggles. **First transmission of the main radio**, but the VTX does not answer: the calls went out 0.5 % too fast |
+| | **S8, S9**: the place of the temperatures is found. They were taken for live readings, which they are not. **First transmission of the main radio**, but the VTX does not answer: the calls went out 0.5 % too fast |
 | | **S10**: the calls go out at the right speed. **First live picture with the main radio alone** |
 | | **S11**: after a freeze the calls go on in the rhythm that they had, so the VTX need not look for the goggles again. **The whole 55 seconds, over two freezes** |
-| Next | A safe way to read the temperatures of the goggles' radio while it transmits, so that runs can last longer than a minute |
+| | **S12, S13** (tests only, not published): show that the temperatures are left over from the normal software |
+| Next | **S14**: read the temperatures of the goggles' radio ourselves, with the amplifier off, and compare them with the normal software's. No transmitting until that works |
 
 What has to be tested before anybody flies with it is in the [main README](../README.md#before-flying).
 
