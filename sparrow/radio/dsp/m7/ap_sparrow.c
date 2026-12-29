@@ -130,6 +130,35 @@ static void sp_stream(uint32_t ant) {
 /* What comes with a command that is refused has to be taken before the answer can go */
 static void sp_drain(uint32_t n) { if (n <= MAX_SHM_XFER && (n & 3u) == 0u && n) (void)usb_recv_all(g_scratch, n); }
 
+/* The chip's measuring input for slow voltages (17 channels, 10 bits), to which the temperature sensors are wired. The radio's normal main program sets it up and reads it; this one stands in its place, so it has to do that itself.
+ * The order of the steps and the values are the normal program's (hardware facts: old-Jerry/sparrow2-research, and the O4 image in koorya/o4-radio-lab). Nothing here has to do with transmitting. */
+#define AADC(o) REG32(0x48046000u + (o))
+static int aadc_wait(uint32_t o, uint32_t bit, uint32_t want) { for (uint32_t i = 0u; i < 100u; i++) { if ((AADC(o) >> bit & 1u) == want) return 0; ap_delay_ms(1u); } return -1; }
+static uint32_t aadc_start(void) {
+    const uint32_t trim = REG32(0x61001000u) >> 16 & 15u;                     /* from the chip's calibration */
+    AADC(0xd0) = 0x1000u | 32u; AADC(0xd4) |= 0x10u; if (aadc_wait(0xd4u, 4u, 0u)) return 0xe0000060u;
+    AADC(0xd4) = 0u; AADC(0x9c) = 0x008100f1u;
+    for (uint32_t i = 0u; i < 12u; i++) AADC(0x10u + 4u * i) = 0x00050001u;
+    for (uint32_t i = 0u; i < 5u; i++) AADC(0x70u + 4u * i) = 0x025401c6u;
+    AADC(0x40) = 0x00ffffaau; AADC(0x84) = 0x02ff0000u; AADC(0xd8) |= 5u;
+    if (trim) AADC(0xd8) = (AADC(0xd8) & ~0xf0000u) | trim << 16;
+    ap_delay_ms(1u); AADC(0x48) |= 1u << 24; AADC(0xd4) |= 8u; AADC(0xdc) |= 1u; if (aadc_wait(0x50u, 24u, 1u)) return 0xe0000061u; /* it calibrates itself */
+    AADC(0x54) |= 1u << 24; AADC(0xdc) |= 2u; AADC(0xd0) = 0x41000u | 165u;
+    AADC(0x44) |= 0xfffu; AADC(0x84) |= 0x1fu;                                /* all channels */
+    return 0u;
+}
+/* The chip's own five sensors (12..16) are measured on and on, inputs 0..11 only when they are asked to, all at once. This is how the boot loader does it for the two that it reads (0 and 1) */
+static int aadc_ask(void) { AADC(0x54) = 1u << 24; AADC(0x44) |= 0xfffu; AADC(0x48) |= 1u << 24 | 0xfffu; AADC(0xd4) &= ~2u; AADC(0xd8) &= ~2u; AADC(0xdc) |= 5u; const int r = aadc_wait(0x50u, 24u, 1u); if (r == 0) AADC(0x54) = 1u << 24; return r; }
+static uint32_t g_aadc_way; /* which way has worked: 1 as it is after aadc_start(), 2 with bit 0 as the boot loader has it, 3 after the boot loader's own setting up */
+static uint32_t aadc_look(void) {
+    if (g_aadc_way) return aadc_ask() ? 0xe0000062u : 0u;
+    if (aadc_ask() == 0) { g_aadc_way = 1u; return 0u; }
+    AADC(0xd4) |= 1u; if (aadc_ask() == 0) { g_aadc_way = 2u; return 0u; }
+    AADC(0xd0) = 0x41000u | 165u; AADC(0xd4) |= 0x10u; if (aadc_wait(0xd4u, 4u, 0u)) return 0xe0000063u;
+    AADC(0xd4) |= 1u; AADC(0x9c) |= 0x3ffu; AADC(0xd8) = (AADC(0xd8) & ~7u) | 5u; ap_delay_ms(1u); AADC(0x48) |= 1u << 24; AADC(0xd4) |= 8u; AADC(0xdc) |= 1u; if (aadc_wait(0x50u, 24u, 1u)) return 0xe0000064u;
+    if (aadc_ask() == 0) { g_aadc_way = 3u; return 0u; }
+    return 0xe0000065u;
+}
 static void sp_cmd(const struct fpvs_req *req) {
     switch (req->cmd) {
     case SPARROW_CMD:
@@ -148,6 +177,14 @@ static void sp_cmd(const struct fpvs_req *req) {
         uint32_t s2 = st; if (st == FPVOS_L1C_OK) { ap_calibrate_clock(); const uint32_t g = req->a1 & 0xffffu; g_sp_gain_now = g; s2 = l1c_lite_rpc(FPVOS_L1C_CMD_SET_GAIN_DB, 0x0fu, g | g << 16, g | g << 16); }
         const uint32_t out[8] = { st, s2, LMB->center_khz, LMB->rate_mode, LMB->door2_en, LMB->door2_ring_words, LMB->afe_locked, LMB->rc_valid_mask };
         send_rsp(65u, st ? st : s2, out, (uint32_t)sizeof out);
+        return; }
+    case 66u: { /* a0 = 1: sets it up, 2: a new look at inputs 0..11; always: how it stands, and the 17 values */
+        uint32_t st = 0u; if (req->a0 == 1u) { g_aadc_way = 0u; st = aadc_start(); ap_delay_ms(50u); } if (req->a0 == 2u) st = aadc_look();
+        uint32_t out[18]; static const uint8_t k_at[8] = { 0xd0u, 0xd4u, 0xd8u, 0xdcu, 0x40u, 0x44u, 0x50u, 0x84u }; for (uint32_t i = 0u; i < 8u; i++) out[i] = AADC(k_at[i]);
+        for (uint32_t i = 0u; i < 9u; i++) out[8u + i] = 0u;
+        for (uint32_t c = 0u; c < 17u; c++) out[8u + c / 2u] |= (uint32_t)(*(volatile uint16_t *)(uintptr_t)(0x48046000u + (c < 12u ? 0x58u : 0x70u) + 2u * c)) << (16u * (c & 1u));
+        out[17] = (REG32(0x61001000u) & 0xffffffu) | g_aadc_way << 24;
+        send_rsp(66u, st, out, (uint32_t)sizeof out);
         return; }
     default:
         if (req->cmd == CMD_WRITE_SHM) sp_drain(req->a1);

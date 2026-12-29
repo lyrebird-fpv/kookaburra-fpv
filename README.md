@@ -66,7 +66,7 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 ## Using the main radio (Sparrow2)
 
 > [!CAUTION]
-> **Do not run the transmitting steps (3 and 4) of the Sparrow test for now.** Its protection against an overheating radio amplifier turned out not to work: the temperatures that it showed were left over from the goggles' normal radio software. Details are in [`sparrow/README.md`](sparrow/README.md). The main version calls through the Wi-Fi chip and is not affected by this.
+> **Transmitting with the main radio is on hold.** The protection against an overheating radio amplifier turned out not to work: the temperatures that Sparrow showed were left over from the goggles' normal radio software. The version here now, S15, has its transmitting steps closed. **Do not run steps 3 and 4 of S11 or older.** Details are in [`sparrow/README.md`](sparrow/README.md). The main version calls through the Wi-Fi chip and is not affected by this.
 
 The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a test version that calls it with the **G3's main radio** instead, the one that also receives the picture, at 4 dBm at most. On 29 December 2026 it ran on real goggles for the first time with a live picture:
 
@@ -75,7 +75,7 @@ The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a 
 - **98.5 % of the video** arrived in 40 seconds at 100 pictures a second.
 - **One radio does it all**, and the Wi-Fi chip stays off.
 
-The delay is about the same. With version S11 the link also got over two short freezes of the goggles' software, 0.15 and 0.2 s, with the picture back after about a third of a second. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S11. Read [`sparrow/README.md`](sparrow/README.md) first.
+The delay is about the same. With version S11 the link also got over two short freezes of the goggles' software, 0.15 and 0.2 s, with the picture back after about a third of a second. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S15, which only listens and measures. All tests and results are in [`sparrow/README.md`](sparrow/README.md); read that first.
 
 ## Timeline
 
@@ -83,8 +83,8 @@ The delay is about the same. With version S11 the link also got over two short f
 |---|---|
 | 27 Dec | First public version: live picture, menu entry, binding, OSD, signal readout. The tinkerglass mod is added |
 | 28 Dec | **35**: can be kept after a restart, and removes its saved data. **36**: faster decoding, less delay, recording. **39**: back to the more reliable connection of version 32, recording while armed, no VTX power settings. First Sparrow version, on a PC only |
-| 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone. S11: gets over a short freeze |
-| Next | A safe way to read the temperatures of the goggles' radio while it transmits |
+| 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone. S11: gets over a short freeze. S12 and S13: the radio's temperatures were not live, so transmitting stops. S14: the chip's temperature is read live by our own program. S15: the same for the amplifiers, not tried on goggles yet |
+| Next | Find the two amplifier sensors, and end transmitting by itself when they get too hot or stop answering |
 | After that | Longer runs, the main radio in the goggles' own menu entry, and the tests below |
 
 There are no dates for what comes next. Each step waits for the one before to work on real goggles.
@@ -96,7 +96,7 @@ There are no dates for what comes next. Each step waits for the one before to wo
 **To be solved first**
 
 - [x] The picture comes back quickly after a short freeze of the goggles: about a third of a second, both times, in one run with S11
-- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. Nothing reads them while Sparrow runs, so its cut-off for an overheating amplifier does not work yet. No transmitting with the main radio until this is solved
+- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. The chip's is read live since S14; the amplifiers' are still missing, so the cut-off for an overheating amplifier does not work yet. No transmitting with the main radio until this is solved
 - [ ] What makes the goggles' software stand still is found
 - [ ] Sparrow runs from the goggles' menu entry, without a PC
 
@@ -227,6 +227,7 @@ Kookaburra builds on other people's work.
 **The main radio**
 
 - **[tinkerglass-mod-fpvos](https://github.com/bkleiner/tinkerglass-mod-fpvos)**: the radio programs that `sparrow/radio/` is built on. AGPL-3.0-or-later, parts MIT.
+- **[sparrow2-research](https://github.com/old-Jerry/sparrow2-research)** by old-Jerry and **[o4-radio-lab](https://github.com/koorya/o4-radio-lab)** by koorya: published research that showed how the radio measures its temperatures. MIT.
 
 **Code and ideas**
 

@@ -3,10 +3,9 @@
 A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fpv): the G3's main radio (Sparrow2) sends the calls to the WS VTX instead of the Wi-Fi chip, at 4 dBm at most. Independent and unofficial.
 
 > [!CAUTION]
-> **Do not run steps 3 and 4 of S11 for now, nor the transmitting steps of any earlier version.**
-> The protection against an overheating radio amplifier **does not work in them**. The radio's temperature sensors are read by the normal radio software, which Sparrow replaces, and nothing reads them in its place. The temperatures that Sparrow showed were left over from the normal software and never changed during a run.
-> This was found on 29 December 2026 with a test that clears the old values first. Earlier versions of this page said that the temperature limits work. That was wrong.
-> Steps 1 and 2 do not transmit with the main radio and are not affected.
+> **Version S15, which is here now, does not transmit with the main radio.** Its steps 3 and 4 are closed, because the protection against an overheating radio amplifier does not work yet.
+> **If you still have S11 or older, do not run its steps 3 and 4.** Those versions showed temperatures and claimed to act on them. In fact they were left over from the goggles' normal radio software and never changed during a run.
+> Step 1 calls the VTX through the Wi-Fi chip, step 2 keeps the amplifier off. Neither is affected.
 
 > [!WARNING]
 > **For the bench only. Do not fly with this.**
@@ -17,6 +16,8 @@ A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fp
 ## Where it stands
 
 Since 29 December 2026 the G3 receives live video from a WS VTX **with nothing but its main radio**: that radio receives the picture and makes the calls, and the Wi-Fi chip is not involved. The best run so far, with version S11, lasted the whole 55 seconds and got over two freezes.
+
+Transmitting is on hold until the temperatures of the radio can be read while it runs. Half of that works: **our own program now measures the chip's temperature live**, within 0.5 °C of the normal software in four runs. The two amplifier sensors, which matter most, are still missing. S15 is meant to read them and has **only run on a PC so far**.
 
 ## What the main radio improves
 
@@ -38,14 +39,36 @@ Same goggles, same VTX, on the bench on the same evening. The first three column
 
 ## Trying it
 
-`Kookaburra-Sparrow-Test.exe` (Windows, version S11) goes through four steps, and each opens only after the one before has passed:
+`Kookaburra-Sparrow-Test.exe` (Windows, version S15) has four steps:
 
 1. Finds your VTX, or pairs it when you press its bind button once, and shows the picture through a radio program that cannot transmit. The Wi-Fi chip calls the VTX as Kookaburra always does. A newly paired VTX then belongs to the G3 and has to be paired again to use it with other goggles.
-2. The protections and a practice run, amplifier off.
-3. 40 seconds of calls through the main radio.
-4. 55 seconds of the same, with two short freezes on purpose.
+2. The protections, a practice run, and about a minute of reading the radio's temperature sensors, all with the amplifier off. The VTX can stay off, and it can be run without step 1.
+3. 40 seconds of calls through the main radio. **Closed in this version.**
+4. 55 seconds of the same, with two short freezes on purpose. **Closed in this version.**
+
+One line in the results of step 2 says that "the temperatures can be read". That is the old check, which only sees what the normal software left behind.
 
 It needs a G3 on firmware 01.00.1600 with tinkerglass and its PC Display. There is no VTX ID to type in. Props off, a fan on the VTX, 1 to 2 m apart. *Stop and remove from the goggles* takes everything off again. The Kookaburra Helper is separate and is not touched. Everything is in the radio's memory only and gone with a restart.
+
+## The temperatures of the goggles' radio
+
+The radio's normal main program measures them. Sparrow replaces that program, so it has to do the measuring itself.
+
+| | How the normal software does it | In Sparrow |
+|---|---|---|
+| **Chip** | Five sensors that are measured all the time: (650 − raw value) / 3.376 °C, averaged | **Works**, tried on real goggles with S14 |
+| **Amplifiers** | Two resistors that fall with the temperature, on 2 of 12 inputs that measure only when asked | S14 did not ask. S15 does, not tried on goggles yet. **Which two inputs they are on is not known** |
+
+The four runs of S14, in °C:
+
+| Run | Normal software, just before | Ours, first reading | Ours, about a minute later |
+|---|---|---|---|
+| 1, cool | 46.8 | 46.6 | 49.5 |
+| 2, about 5 minutes later | 49.5 | 49.0 | 49.9 |
+| 3, straight after | 49.5 | 49.1 | 49.9 |
+| 4, straight after | 50.0 | 49.6 | 50.4 |
+
+What comes before steps 3 and 4 open again: both amplifier sensors found and checked against the normal software at more than one temperature; the cut-off working from live readings; and transmitting ending by itself when the readings stop or make no sense.
 
 ## What limits the transmitter
 
@@ -57,7 +80,7 @@ In the radio core, not to be changed from outside:
 - the amplifier is checked after every call
 - **one minute of calls at most without a new temperature reading**. As there never is one, that is one minute for each start of the radio
 
-**Not working:** the temperature limits of the original (less power from 80 °C, none from 85 °C) are in the program, but there is no live temperature for them to act on. See the top of this page.
+**Not working:** the temperature limits of the original (less power from 80 °C, none from 85 °C) are in the program, but there is no live temperature for them to act on yet. That is why the transmitting steps are closed.
 
 The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer. That sensor is a different one and does work, but it is not at the amplifier. The check of the radio's own temperatures before a start only sees what the normal software left behind. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
 
@@ -74,8 +97,35 @@ The USB side measures every call and refuses one that is too strong. The goggles
 | | **S8, S9**: the place of the temperatures is found. They were taken for live readings, which they are not. **First transmission of the main radio**, but the VTX does not answer: the calls went out 0.5 % too fast |
 | | **S10**: the calls go out at the right speed. **First live picture with the main radio alone** |
 | | **S11**: after a freeze the calls go on in the rhythm that they had, so the VTX need not look for the goggles again. **The whole 55 seconds, over two freezes** |
-| | **S12, S13** (tests only, not published): show that the temperatures are left over from the normal software |
-| Next | **S14**: read the temperatures of the goggles' radio ourselves, with the amplifier off, and compare them with the normal software's. No transmitting until that works |
+| | **S12, S13**: the old values are cleared before the radio is loaded. They stay at zero: nothing measures while Sparrow runs |
+| | **S14**: our own program reads the sensors. **The chip's temperature is right and live.** The transmitting steps are closed |
+| | **S15**: asks the amplifier inputs for a reading, as the goggles' boot loader does. Not tried on goggles yet |
+| Next | Find the two amplifier inputs, then a cut-off that acts on live readings, then its tests, then transmitting again |
+
+## Every test on real goggles
+
+One pair of goggles, one VTX, on the bench, 29 December 2026. In the runs with "Wi-Fi calls" the main radio only received.
+
+| Version | What | Result |
+|---|---|---|
+| S3, S4, S5 | Wi-Fi calls | The VTX was not found |
+| S6 | Wi-Fi calls | First picture, about 38 s. Had to be paired again first; 2 of the protections did not answer as they should |
+| S7 | Wi-Fi calls | 58 s of picture. Protections failed: the temperatures were looked for in the wrong place |
+| S8, two runs | Wi-Fi calls | 52 s and 37 s without a drop, 98 % and 96 % of the video. Protections still failed |
+| S9 | Wi-Fi calls | 47 s without a drop, 98 % |
+| S9 | Protections, amplifier off | All answered as they should. The one about temperatures turned out to be wrong later |
+| S9 | **Main radio**, 40 s | About 5,300 calls, none missed. The VTX did not answer: they were 0.5 % too fast |
+| S10 | Wi-Fi calls | 97 % of the video |
+| S10 | **Main radio**, 40 s | **First picture with the main radio alone**, 98.5 % |
+| S10 | **Main radio**, 55 s | 95 %. Broke after 51 s, when the goggles' software stood still for 0.15 s |
+| S11 | Wi-Fi calls | 86 % of the video |
+| S11 | **Main radio**, 40 s | 98.2 % |
+| S11 | **Main radio**, 55 s, two freezes on purpose | 98.9 %. The picture came back both times |
+| S12 | Is anything measuring the temperatures? | Broke off: the boot loader stopped at two registers that it should not have been asked for. The radio came back to normal. Old values were seen before anything was loaded |
+| S13 | The same, without those registers | **Nothing measures.** All values stay at zero after they are cleared |
+| S14, four runs | Reading the sensors ourselves | **Chip: right and live.** Amplifiers: those inputs did not measure |
+
+After the runs with the main radio, the normal software read 49 to 53 °C at the amplifiers. During a run nobody was measuring.
 
 What has to be tested before anybody flies with it is in the [main README](../README.md#before-flying).
 
@@ -89,6 +139,7 @@ What has to be tested before anybody flies with it is in the [main README](../RE
 ## Thanks
 
 - To the authors of tinkerglass-mod-fpvos, whose radio programs this is built on.
+- To [old-Jerry/sparrow2-research](https://github.com/old-Jerry/sparrow2-research), [koorya/o4-radio-lab](https://github.com/koorya/o4-radio-lab) and [OpenDJI](https://github.com/LAP87/OpenDJI), whose published research showed how the radio measures its temperatures.
 - To another developer, not named here, who has been helping with code and ideas. The search that needs half the memory began with their code.
 
 ## Building

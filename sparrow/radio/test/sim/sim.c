@@ -94,17 +94,21 @@ static void usb(void) {
     if (E[3].busy && T >= E[3].ready) { uint32_t *t = (uint32_t *)ram(E[3].trb); uint32_t len = t[2] & 0xffffffu; const uint8_t *s = len ? ram(t[0]) : NULL; uint32_t room = 0; for (int i = 0; i < nu; i++) room += U[i].len - U[i].fill;
         if (nu && room >= len) { const int shrt = len % 1024 != 0 || !len; do { const uint32_t k = len < U[0].len - U[0].fill ? len : U[0].len - U[0].fill; if (k) memcpy(U[0].b + U[0].fill, s, k); U[0].fill += k; s += k; len -= k; if (U[0].fill == U[0].len || (!len && shrt)) { say(M_DONE, U[0].id, U[0].b, U[0].fill); free(U[0].b); memmove(&U[0], &U[1], (size_t)(nu - 1) * sizeof U[0]); nu--; } } while (len); t[2] = 0; t[3] &= ~1u; epdone(3); } } }
 /* ---- registers ---- */
-static uint8_t rfic_r[2][256];
+static uint8_t rfic_r[2][256]; static uint32_t aadc_done, aadc_got; /* inputs 0..11 measure only when bit 0 of 0xdc is written, those chosen in both 0x44 and 0x48 */
 static uint64_t rd(uc_engine *u, uint64_t off, unsigned size, void *base) {
     const uint32_t a = (uint32_t)(uintptr_t)base + (uint32_t)off; uint32_t v = *R(a);
     if (a == 0x52000028u) return v; if (a == 0x48058180u) return 1; if (a == 0x40004028u || a == 0x40004020u) return v | 0x80000000u;
     if (a == 0x521100e4u) { d2(); return *R(a); } if (a == 0x4900c120u) return 0x5533280au; if (a == 0x4900c70cu) return v | 1u << 22; if (a == 0x4900c40cu) return ev_n * 4;
     if (a >= 0x52008800u && a < 0x52009800u) { const uint32_t p = a >= 0x52009000u, o = (a - 0x52008800u) & 0x7ff; if (o == 0x44) return 6; if (o == 0x18) { const uint32_t r = *R(0x52008814u + p * 0x800u) >> 8 & 0x7f; return r == 2 ? 0x20 | 16 : rfic_r[p][r]; } }
+    if ((a & 0xfffff000u) == 0x48046000u) { const uint32_t o = a & 0xfff; const char *mode = getenv("SIM_AADC"); static uint64_t cal; if (o == 0xd4 && !(mode && !strcmp(mode, "stuck"))) *R(a) &= ~0x10u; if (o == 0x50) return aadc_done; (void)cal;
+        int c = o >= 0x58 && o < 0x70 ? (int)(o - 0x58) / 2 : o >= 0x88 && o < 0x92 ? (int)(o - 0x70) / 2 : -1; if (c >= 0) { if (c < 12 && !(aadc_got >> c & 1)) return 0; const uint32_t on = c < 12 ? 1 : *R(0x48046084u) >> (c - 12) & 1; if (!on || *R(0x480460d0u) != 0x410a5u) return 0; double x = 200 + 37 * c; if (c == 3 || c == 7) { const double t = c == 3 ? F.pa0 + (getenv("SIM_WARM") ? atof(getenv("SIM_WARM")) : 0) : F.pa1, q = exp(3517.3 * (1 / (t + 273.15) - 1 / 298.15) + 1.5698); x = 1015.27 * q / (1 + q) * 1024 / 1800; } if (c >= 12) x = 650 - 3.376 * F.die + (c - 14); return (uint32_t)lrint(x + ((T >> 9) % 3) - 1) & 0x3ff; }
+        return *R(a); }
     (void)u; (void)size; return v; }
 static void wr(uc_engine *u, uint64_t off, unsigned size, uint64_t val, void *base) {
     const uint32_t a = (uint32_t)(uintptr_t)base + (uint32_t)off; uint32_t v = (uint32_t)val; (void)u; if (size != 4) { fprintf(stderr, "sim: %u-byte write to %08x\n", size, a); }
     if (a == 0x52000130u) { if (v & 1) { const uint64_t s = T / 122880u; *R(0x52000028u) = (uint32_t)(s & 1023) << 20 | (uint32_t)(T % 122880u); } return; }
     if (a == 0x5200c814u) { q_step(); bank1(v, T); return; }
+    if (a == 0x48046054u) { aadc_done &= ~v; return; } if (a == 0x480460dcu) { const char *m = getenv("SIM_AADC"); if ((v & 1) && (*R(0x48046048u) >> 24 & 1) && !(m && !strcmp(m, "bit0") && (v & 4) && !(*R(0x480460d4u) & 1)) && !(m && !strcmp(m, "never") && (v & 4))) { aadc_done |= 1u << 24; aadc_got = *R(0x48046044u) & *R(0x48046048u) & 0xfff; } *R(a) = v & ~1u; return; }
     if (a == 0x52000810u && v == 1) { *R(a) = v; if (*R(0x52000818u) == 0xffffffffu) q_begin(); return; } if (a == 0x52000810u && !v) { q_step(); if (Q.run && (A.pa || A.gate)) fprintf(lg, "CUT %.4f sequencer stopped with the amplifier on\n", (double)T / 122880); Q.run = 0; }
     if (a == 0x52087064u) { const uint32_t w = *R(0x52087054u); static uint32_t idx; for (uint32_t k = 0; k < v; k++) txq[txq_w++ & 7] = w + (idx++ & 7) * 144u; return; }
     if (a == 0x521100d0u && v) { d2_t0 = T; d2_n = 0; d2_base = 0; *R(0x521100e4u) = 0; }

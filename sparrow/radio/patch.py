@@ -93,3 +93,33 @@ struct l1c_rfc_cmd_shm {
     if (g_tx_from_sched) {'''),
  ('    /* 10 Hz live SCP thermal monitor: auto', '    if (g_sparrow_why == SPARROW_OK) { S2_REG32(SPARROW_WHY_ADDR) = 0u; S2_REG32(SPARROW_WHY_ADDR + 4u) = 0x57525053u; }\n\n    /* 10 Hz live SCP thermal monitor: auto')])
 print("all changes fit")
+# The loader says, when it is asked to, what the sensors' processor does after every single step of loading: that the values there come from it, and not from the radio's normal programs before, is not known (S12)
+go("host/s2_loader.c", "service/s2_loader.c", [
+ ("static int set_agent(int on, int ms) {\n", """/* Kookaburra: its tick counters and temperatures as they stand now. At the first look the temperatures and one counter are set to 0, before its program is loaded, so that what is there later is new.
+ * Only this memory: the boot loader stops for good at a look at the power registers that start this processor (S12). If anything does not answer, the looks end and the loading goes on. */
+int s2_trace;
+static void trace(int tty, const char *at, int clear) {
+    static const uint32_t k_at[6] = { 0x610005c0u, 0x6100062cu, 0x6100053cu, 0x61000540u, 0x610006d4u, 0x6100044cu };
+    static uint64_t t0;
+    uint32_t v[6] = { 0 };
+    if (!s2_trace) return;
+    if (clear) t0 = mono_us();
+    for (unsigned i = 0u; i < 6u; i++) if (lk_read_word(tty, k_at[i], &v[i]) < 0 && lk_read_word(tty, k_at[i], &v[i]) < 0) { fprintf(stderr, "trace: %s: 0x%08x could not be read, no more looks\\n", at, k_at[i]); s2_trace = 0; return; }
+    fprintf(stderr, "trace: %6.0f ms, %-28s ticks %u and %u, amplifiers %d and %d, chip %d, stage %08x\\n", (double)(mono_us() - t0) / 1e3, at, v[0], v[1], (int16_t)v[2], (int16_t)v[3], (int16_t)v[4], v[5]);
+    if (clear) for (unsigned i = 0u; i < 5u; i++) if (i != 1u && lk_write_word(tty, k_at[i], 0u) < 0) { fprintf(stderr, "trace: 0x%08x could not be set to 0, no more looks\\n", k_at[i]); s2_trace = 0; return; }
+}
+
+static int set_agent(int on, int ms) {
+"""),
+ ("""        if ((stop && *stop) || fb_file(fd, k_stage[i].part, k_stage[i].file) < 0) goto done;
+""", """        if (i == 0u) { trace(tty, "before anything is loaded", 1); trace(tty, "set to 0", 0); }
+        if ((stop && *stop) || fb_file(fd, k_stage[i].part, k_stage[i].file) < 0) goto done;
+        trace(tty, k_stage[i].part, 0);
+        if (i == 1u) for (int k = 0; s2_trace && k < 5; k++) { usleep(100000); trace(tty, "a moment later", 0); }
+"""),
+ ("    /* Zero shared L1C control/RFC/TXDFE/sched SHARERAM blocks (0x733f8100..0x733f86ff). */\n", "    trace(tty, \"power tables\", 0);\n    /* Zero shared L1C control/RFC/TXDFE/sched SHARERAM blocks (0x733f8100..0x733f86ff). */\n"),
+ ("    /* Kick standalone L1C out of reset (exact LK tbb[7] sequence). */\n", "    trace(tty, \"radio core copied\", 0);\n    /* Kick standalone L1C out of reset (exact LK tbb[7] sequence). */\n"),
+ ("    /* Confirm standalone L1C mailbox magic, version, and advancing heartbeat via single aligned dw. */\n", "    trace(tty, \"radio core started\", 0);\n    /* Confirm standalone L1C mailbox magic, version, and advancing heartbeat via single aligned dw. */\n"),
+ ("    uint32_t afe_ok = 0u;\n", "    trace(tty, \"radio core runs\", 0);\n    uint32_t afe_ok = 0u;\n"),
+ ("    /* As LK leaves for the AP: SysTick off, sysctrl flags, chain 0x400 */\n", "    trace(tty, \"USB program copied\", 0);\n    /* As LK leaves for the AP: SysTick off, sysctrl flags, chain 0x400 */\n"),
+])

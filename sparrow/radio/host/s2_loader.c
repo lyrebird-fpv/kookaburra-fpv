@@ -373,6 +373,20 @@ static int lk_write_word(int fd, uint32_t addr, uint32_t val) {
     return lk_cmd(fd, out, sizeof out, "mw 0x%x 0x%08x", addr, val);
 }
 
+/* Kookaburra: its tick counters and temperatures as they stand now. At the first look the temperatures and one counter are set to 0, before its program is loaded, so that what is there later is new.
+ * Only this memory: the boot loader stops for good at a look at the power registers that start this processor (S12). If anything does not answer, the looks end and the loading goes on. */
+int s2_trace;
+static void trace(int tty, const char *at, int clear) {
+    static const uint32_t k_at[6] = { 0x610005c0u, 0x6100062cu, 0x6100053cu, 0x61000540u, 0x610006d4u, 0x6100044cu };
+    static uint64_t t0;
+    uint32_t v[6] = { 0 };
+    if (!s2_trace) return;
+    if (clear) t0 = mono_us();
+    for (unsigned i = 0u; i < 6u; i++) if (lk_read_word(tty, k_at[i], &v[i]) < 0 && lk_read_word(tty, k_at[i], &v[i]) < 0) { fprintf(stderr, "trace: %s: 0x%08x could not be read, no more looks\n", at, k_at[i]); s2_trace = 0; return; }
+    fprintf(stderr, "trace: %6.0f ms, %-28s ticks %u and %u, amplifiers %d and %d, chip %d, stage %08x\n", (double)(mono_us() - t0) / 1e3, at, v[0], v[1], (int16_t)v[2], (int16_t)v[3], (int16_t)v[4], v[5]);
+    if (clear) for (unsigned i = 0u; i < 5u; i++) if (i != 1u && lk_write_word(tty, k_at[i], 0u) < 0) { fprintf(stderr, "trace: 0x%08x could not be set to 0, no more looks\n", k_at[i]); s2_trace = 0; return; }
+}
+
 static int set_agent(int on, int ms) {
     char v[PROP_VALUE_MAX];
     if (__system_property_set(AGENT_PROP, on ? "1" : "0") != 0)
@@ -451,7 +465,10 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
     r = -1;
 
     for (size_t i = 0; i < sizeof k_stage / sizeof *k_stage; i++) {
+        if (i == 0u) { trace(tty, "before anything is loaded", 1); trace(tty, "set to 0", 0); }
         if ((stop && *stop) || fb_file(fd, k_stage[i].part, k_stage[i].file) < 0) goto done;
+        trace(tty, k_stage[i].part, 0);
+        if (i == 1u) for (int k = 0; s2_trace && k < 5; k++) { usleep(100000); trace(tty, "a moment later", 0); }
     }
     /* Stage active 8 KiB pwr.bin regulatory region block into volatile SHARERAM 0x73000000. */
     {
@@ -471,6 +488,7 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
             free(pwr_buf);
         }
     }
+    trace(tty, "power tables", 0);
     /* Zero shared L1C control/RFC/TXDFE/sched SHARERAM blocks (0x733f8100..0x733f86ff). */
     uint8_t zeros[1536];
     memset(zeros, 0, sizeof zeros);
@@ -489,6 +507,7 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
         s2_fail("standalone L1C staging/verify failed at 0x%08x", l1c_itcm);
         goto done;
     }
+    trace(tty, "radio core copied", 0);
     /* Kick standalone L1C out of reset (exact LK tbb[7] sequence). */
     uint32_t rv = 0u;
     if (lk_write_word(tty, (uint32_t)TG_S2DSP_L1C_SYS_GATE1, 0u) < 0 ||
@@ -500,6 +519,7 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
         s2_fail("standalone L1C reset kickoff failed");
         goto done;
     }
+    trace(tty, "radio core started", 0);
     /* Confirm standalone L1C mailbox magic, version, and advancing heartbeat via single aligned dw. */
     uint32_t magic = 0u, ver = 0u, hb0 = 0u, hb1 = 0u;
     int alive = 0;
@@ -529,6 +549,7 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
                 magic, ver, hb1, state, afe, txid, cfsr, hfsr);
         goto done;
     }
+    trace(tty, "radio core runs", 0);
     uint32_t afe_ok = 0u;
     (void)lk_read_word(tty, l1c_dtcm + 0x2cu, &afe_ok);
     fprintf(stderr, "s2_loader: standalone L1C alive (%zu B -> 0x%08x, ver=%u hb=%u->%u afe=%u)\n",
@@ -594,6 +615,7 @@ int s2_radio_load_volatile(const s2_load_plan *plan, const volatile int *stop) {
     }
     fprintf(stderr, "s2_loader: staged standalone DWC3 AP at 0x%08x (%zu B, sp=0x%08x pc=0x%08x, standalone L1C)\n",
             ap_base, plan->ap_len, avec0, avec1);
+    trace(tty, "USB program copied", 0);
     /* As LK leaves for the AP: SysTick off, sysctrl flags, chain 0x400 */
     if (lk_write_word(tty, 0xe000e010u, 0x00000004u) < 0 ||
         lk_write_word(tty, 0x48040024u, 0x00736867u) < 0 ||

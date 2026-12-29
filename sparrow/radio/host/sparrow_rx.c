@@ -184,18 +184,42 @@ static int audit(void) {
     TRY("the radio receives in the way the picture needs", tune(5805, 10) == 0); if (!bad_) TRY("the power for 5805 MHz", tx_power() == 0); if (bad_) printf("failed: %d of the protections did not answer as they should\n", bad_); return bad_ ? 1 : 0; }
 
 /* ---- what the radio's small processor writes down about temperatures: read again and again with the program that cannot transmit, to find out where these goggles keep them ---- */
-static int sensors(const char *to, int looks) {
+/* With `steps` the loader also says what they show after every step of loading, having set them to 0 first */
+static int look(const char *w) { uint32_t t[2] = {0}, g = 0; int16_t a[4] = {0}, d[2] = {0}; const int r = s2_bridge_read_shm(0x610005c0u, t, 8, 2000) | s2_bridge_read_shm(0x6100044cu, &g, 4, 2000) | s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_PA0, a, 8, 2000) | s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_DIE, d, 4, 2000); printf("trace: %-28s ticks %u, amplifiers %d and %d, chip %d, stage %08x%s\n", w, t[0], a[0], a[2], d[0], g, r ? ", could not be read" : ""); return r; }
+static int sensors(const char *to, int looks, int steps) {
+    extern int s2_trace; s2_trace = steps;
     enum { AT = 0x61000000, LEN = 8192, PART = 1024 }; static uint8_t b[LEN]; FILE *f = fopen(to, "wb"); if (!f) { SAY("failed: no file for the sensors\n"); return 1; } int r = 1;
-    if (load(0) < 0 || tune(5805, 10) < 0) SAY("failed: the radio did not start for reading the sensors\n");
+    if (load(0) < 0 || (steps && (look("USB program runs"), usleep(300000), look("a moment later"), 0)) || tune(5805, 10) < 0 || (steps && (look("tuned"), 0))) SAY("failed: the radio did not start for reading the sensors\n");
     else { const uint64_t t0 = now_us(); r = 0; for (int k = 0; k < (no_load() ? 2 : looks) && !stop && !asked() && !r; k++) { for (int i = 0; i < LEN && !r; i += PART) if (s2_bridge_read_shm(AT + (uint32_t)i, b + i, PART, 2000) != 0) r = 1; if (r) { SAY("failed: the sensors' memory could not be read\n"); break; }
             const uint32_t t = (uint32_t)((now_us() - t0) / 1000u); int16_t p0, p1, die; memcpy(&p0, b + (FPVOS_TX_SCP_TEMP_PA0 - AT), 2); memcpy(&p1, b + (FPVOS_TX_SCP_TEMP_PA1 - AT), 2); memcpy(&die, b + (FPVOS_TX_SCP_TEMP_DIE - AT), 2); fwrite(&t, 4, 1, f); fwrite(b, 1, LEN, f); fflush(f); printf("sensors: %.1f s: amplifiers %d and %d C, chip %.1f C, goggles' processor %d C\n", t / 1e3, p0, p1, .1 * die, board_c()); for (int i = 0; i < 40 && !stop && !asked(); i++) usleep(no_load() ? 5000 : 100000); } }
     fclose(f); return r; }
+
+/* The same sensors, read by our own program from the chip's measuring input (S14), beside what the normal program left in the memory a few seconds earlier. The program that is loaded cannot transmit */
+static double amp_c(double mv) { return mv < 20 || mv > 1005 ? -999 : 1 / (1 / 298.15 + (log(mv / (1015.27 - mv)) - 1.5698) / 3517.3) - 273.15; }       // a resistor that falls with the temperature (B 3517) behind another
+static double chip_c(const int *raw) { double s = 0; for (int i = 12; i < 17; i++) s += (650 - raw[i]) / 3.376; return s / 5; }
+static int adc_get(int set, int *raw, uint32_t *w) { uint32_t o[18] = {0}, n = 0, st = 1; if (bridge_xfer_ex(66u, (uint32_t)set, 0u, NULL, 0, o, sizeof o, &n, &st, 4000) != 0 || n != sizeof o) return -1; for (int i = 0; i < 17; i++) raw[i] = o[8 + i / 2] >> (16 * (i & 1)) & 0x3ff; if (w) memcpy(w, o, sizeof o); return st ? (int)(st & 0xff) : 0; }
+static int own(int looks) {
+    int raw[17]; uint32_t w[18]; int16_t p0 = 0, p1 = 0, d = 0; if (load(0) < 0 || tune(5805, 10) < 0) { SAY("failed: the radio did not start for reading the sensors\n"); return 1; }
+    int16_t pa[4] = {0}, di[2] = {0}; if (s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_PA0, pa, 8, 1000) || s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_DIE, di, 4, 1000)) { SAY("failed: the normal program's values could not be read\n"); return 1; }
+    p0 = pa[0]; p1 = pa[2]; d = di[0]; printf("own: the normal program left: amplifiers %d and %d C, chip %.1f C\n", p0, p1, .1 * d);
+    int k = adc_get(0, raw, w); if (k < 0) { SAY("failed: the measuring input does not answer\n"); return 1; } printf("own: before: %08x %08x %08x %08x %08x %08x %08x %08x, calibration %08x\n", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[17]); printf("own: before, raw:"); for (int i = 0; i < 17; i++) printf(" %d", raw[i]); printf("\n");
+    k = adc_get(1, raw, w); if (k) { printf("own: after: %08x %08x %08x %08x %08x %08x %08x %08x\n", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]); SAY("failed: the measuring input could not be set up (%d)\n", k); return 1; } printf("own: after: %08x %08x %08x %08x %08x %08x %08x %08x\n", w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+    k = adc_get(2, raw, w); printf("own: inputs 0 to 11, way %u: %08x %08x %08x %08x %08x %08x %08x %08x, raw:", w[17] >> 24, w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]); for (int i = 0; i < 17; i++) printf(" %d", raw[i]); printf("\n"); if (k) SAY("failed: inputs 0 to 11 do not measure (%d)\n", k); const int look = k ? 0 : 2;
+    double lo[17], hi[17], first[17] = {0}, cf = 0, cl = 1e9, ch = -1e9, cn = 0; for (int i = 0; i < 17; i++) lo[i] = 1e9, hi[i] = -1e9; const uint64_t t0 = now_us();
+    for (int q = 0; q < (no_load() ? 3 : looks) && !stop && !asked(); q++) { if (q) for (int i = 0; i < 20 && !stop && !asked(); i++) usleep(no_load() ? 5000 : 100000); double s[17] = {0}; for (int z = 0; z < 8; z++) { if (adc_get(look, raw, NULL) != 0) { SAY("failed: the measuring input stopped answering\n"); return 1; } for (int i = 0; i < 17; i++) s[i] += raw[i] / 8.; }
+        for (int i = 0; i < 17; i++) { if (s[i] < lo[i]) lo[i] = s[i]; if (s[i] > hi[i]) hi[i] = s[i]; if (!q) first[i] = s[i]; } double cc = 0; for (int i = 12; i < 17; i++) cc += (650 - s[i]) / 3.376 / 5; if (!q) cf = cc; if (cc < cl) cl = cc; if (cc > ch) ch = cc; cn = cc;
+        printf("own: %5.1f s: chip %.1f C, goggles' processor %d C, raw", (double)(now_us() - t0) / 1e6, cc, board_c()); for (int i = 0; i < 17; i++) printf(" %.1f", s[i]); printf("\n"); }
+    printf("own: chip: normal %.1f C, ours %.1f C at first, %.1f at the end, %.1f to %.1f: %s\n", .1 * d, cf, cn, cl, ch, fabs(cf - .1 * d) <= 4 ? "fits" : "does not fit"); int fit = 0;
+    for (int i = 0; i < 12; i++) { const double t = amp_c(first[i] * 1800 / 1024); if (t < -100) continue; const int a = fabs(t - p0) <= 5 || fabs(t - p1) <= 5; if (hi[i] < 1) continue; fit += a; printf("own: input %2d: %.0f mV, as an amplifier sensor %.1f C (from %.1f to %.1f)%s\n", i, first[i] * 1800 / 1024, t, amp_c(hi[i] * 1800 / 1024), amp_c(lo[i] * 1800 / 1024), a ? ": fits" : ""); }
+    printf("own: %d inputs fit the amplifiers\n", fit); return 0; }
 
 int main(int c, char **v) {
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IOLBF, 0); struct sigaction a; memset(&a, 0, sizeof a); a.sa_handler = on_sig; sigaction(SIGTERM, &a, NULL); sigaction(SIGINT, &a, NULL); signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN); int r = 1; C.set = -1;
     if (c == 2 && !strcmp(v[1], "stock")) { touched = 1; r = fpvos_radio_stock(); SAY(r ? "radio: NOT back to normal, restart the goggles\n" : "radio: back to normal\n"); return r ? 3 : 0; }
     if (c == 2 && !strcmp(v[1], "audit")) r = audit();
-    else if (c == 5 && !strcmp(v[1], "sensors")) { stopfile = v[3]; r = sensors(v[2], atoi(v[4])); }
+    else if (c == 5 && !strcmp(v[1], "sensors")) { stopfile = v[3]; r = sensors(v[2], atoi(v[4]), 0); }
+    else if (c == 4 && !strcmp(v[1], "own")) { stopfile = v[2]; r = own(atoi(v[3])); }
+    else if (c == 5 && !strcmp(v[1], "trace")) { stopfile = v[3]; r = sensors(v[2], atoi(v[4]), 1); }
     else if (c == 3 && !strcmp(v[1], "dry")) { if (calls_open(v[2]) < 0) return 1; if (load(1) < 0 || tune(5805, 10) < 0 || tx_config(0) < 0) SAY("failed: the radio did not get ready\n"); else { C.set = 0; const int k = run(5805, 10, now_us() + (uint64_t)(10e6 * (slow() > 1 ? 2 : 1)), 1, 1); const uint32_t *h = last.h; printf("practice: %u blocks, %u lost, %u torn; %u calls, %u missed, %u late, watchdog %u and %u\n", h[SPH_SEQ], h[SPH_LOST], h[SPH_TORN], h[SPH_FIRES], h[SPH_MISSES], h[SPH_LATE], h[SPH_WDOG], h[SPH_ON] >> 8);
         const uint32_t want = no_load() ? 20u : 1100u; if (k < 0) printf("failed: the practice run broke off\n"); else if (h[SPH_FIRES] < want || h[SPH_MISSES] > h[SPH_FIRES] / 50u + 60u) printf("failed: too few calls were ready in time\n"); else { printf("practice good\n"); r = 0; } } }
     else if (c == 6) { const int mhz = atoi(v[1]), gain = atoi(v[2]); const double secs = atof(v[4]); stopfile = v[5]; const char *cf = getenv("SPARROW_CALLS"), *id = getenv("SPARROW_IDLE"); if (mhz != 5805 || gain < LEVEL_MIN || gain > LEVEL_MAX || !(secs > 0)) { SAY("failed: numbers out of range\n"); return 2; }

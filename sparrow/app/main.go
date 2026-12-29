@@ -34,7 +34,9 @@ var page []byte
 //go:embed files/*
 var files embed.FS
 
-const version = "S11"
+// The steps that transmit with the main radio are closed until its temperatures can be read while it runs
+const transmits = false
+const version = "S15"
 const remote = "/data/local/tmp/kooka-sparrow"
 
 var onGoggles = []string{"sparrow.sh", "sparrow-core", "sparrow-rx", "ap.bin", "l1c-rx.bin", "l1c-tx.bin", "notes.bin"}
@@ -622,7 +624,7 @@ func (a *App) do(what, arg string) error {
 		}
 		return a.start(what, true, a.step(what, "listen "+id, 7*time.Minute, picture))
 	case "check":
-		if err := ready("listen"); err != nil {
+		if err := ready(""); err != nil {
 			return err
 		}
 		return a.start(what, true, a.step(what, "check", 6*time.Minute, func(v *Run) string {
@@ -635,6 +637,12 @@ func (a *App) do(what, arg string) error {
 		before, secs := "check", "40"
 		if what == "long" {
 			before, secs = "short", "55 15:150,32:200"
+		}
+		if !transmits {
+			return errors.New("this version does not transmit with the main radio: its protection against heat does not work yet")
+		}
+		if !a.passed("listen") {
+			return errors.New("do step 1 first")
 		}
 		if err := ready(before); err != nil {
 			return err
@@ -720,7 +728,7 @@ func (a *App) handler(host string) http.Handler {
 	})
 	m.HandleFunc("GET /api/state", guard(func(w http.ResponseWriter, r *http.Request) {
 		d := map[string]bool{"listen": a.passed("listen"), "check": a.passed("check"), "short": a.passed("short"), "long": a.passed("long")}
-		_ = json.NewEncoder(w).Encode(view{a.get(), map[string]bool{"listen": true, "check": d["listen"], "short": d["listen"] && d["check"], "long": d["listen"] && d["check"] && d["short"]}, d})
+		_ = json.NewEncoder(w).Encode(view{a.get(), map[string]bool{"listen": true, "check": true, "short": transmits && d["listen"] && d["check"], "long": transmits && d["listen"] && d["check"] && d["short"]}, d})
 	}))
 	m.HandleFunc("POST /api/do", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ What, Arg string }
