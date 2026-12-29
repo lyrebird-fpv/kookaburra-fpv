@@ -59,7 +59,7 @@ In the radio core, not to be changed from outside:
 
 **Not working:** the temperature limits of the original (less power from 80 °C, none from 85 °C) are in the program, but there is no live temperature for them to act on. See the top of this page.
 
-The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer, That sensor is a different one and does work, but it is not at the amplifier. The check of the radio's own temperatures before a start only sees what the normal software left behind. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
+The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer. That sensor is a different one and does work, but it is not at the amplifier. The check of the radio's own temperatures before a start only sees what the normal software left behind. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
 
 ## Timeline
 
