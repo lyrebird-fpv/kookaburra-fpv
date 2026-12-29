@@ -4,7 +4,7 @@
 #   sparrow.sh check         the radio's protections and a practice run; the amplifier stays off
 #   sparrow.sh listen ID     the picture through the new radio program, which cannot transmit; the VTX is called by the Wi-Fi chip, as Kookaburra does it otherwise, at its low setting.
 #                            It looks for the VTX with this ID and for one in bind mode by turns, as KOOKABURRA in the goggles' menu does. ID "-": none is known yet. The one that it found is in the file vtx.
-#   sparrow.sh send ID SECS  the picture, and the calls through the main radio at 4 dBm at most
+#   sparrow.sh send ID SECS [FREEZE]  the picture, and the calls through the main radio at 4 dBm at most
 # ID: of the VTX that belongs to these goggles. Every way out gives the radio back.
 trap '' HUP PIPE
 B=${0%/*}; D=$B; M=${KOOKA_MEM:-/dev}; X=$D/stop; E=$D/result; P=$D/pid; G=$D/log; I=${KOOKA_NPI:-/system/bin/iwnpi}; Z=${KOOKA_ROOT:-}; W=$Z/data/misc/wifi/wifi_board_config.ini; N=$Z/sys/class/net/wlan0
@@ -60,7 +60,7 @@ if [ "$1" = listen ]; then                               # the Wi-Fi chip, as in
 [ ! -e "$X" ] || fail "stopped"
 CALLS=; [ "$1" != send ] || CALLS=$D/calls.bin; rm -f "$D"/samples.bin*; say "$1: starting the radio, VTX known: $([ "$ID" = - ] && echo no || echo yes)"
 R0=$(sed -n 's/^live: ring //p' "$D/live.log"); if [ -n "$CALLS" ]; then export SPARROW_CALLS=$CALLS SPARROW_STATE=$M/sparrow-state; fi
-KOOKA_RING=$R0 SPARROW_LINK=$M/sparrow-link SPARROW_DUMP=$D/samples.bin SPARROW_IDLE=$([ "$1" = send ] && echo 120 || echo 0) "$B/sparrow-rx" 5805 ${KOOKA_GAIN:-10} "$D/pipe" $((SECS+$([ "$1" = listen ] && echo 90 || echo 0))) "$X" >"$D/rx.log" 2>&1 & RX=$!
+SPARROW_FREEZE=$4 KOOKA_RING=$R0 SPARROW_LINK=$M/sparrow-link SPARROW_DUMP=$D/samples.bin SPARROW_IDLE=$([ "$1" = send ] && echo 120 || echo 0) "$B/sparrow-rx" 5805 ${KOOKA_GAIN:-10} "$D/pipe" $((SECS+$([ "$1" = listen ] && echo 90 || echo 0))) "$X" >"$D/rx.log" 2>&1 & RX=$!
 i=0; while kill -0 $RX 2>/dev/null && [ $i -lt 90 ] && [ ! -e "$X" ] && ! grep -q "the radio sends" "$D/live.log"; do sleep 1; i=$((i+1)); done
 if ! grep -q "the radio sends" "$D/live.log"; then [ ! -e "$X" ] || fail "stopped"; fail "$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the radio did not start")"; fi
 say "$1: the radio runs"
@@ -70,7 +70,7 @@ while w "$1" && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null && [ ! -e "$X
   [ "$1" != listen ] || [ "$WAS" != "state: connected" ] || { ON=$((ON+1)); [ $ON -lt ${KOOKA_SEEN:-$SEEN} ] || break; }; done      # seen for long enough
 ASK=; [ ! -e "$X" ] || ASK=1; if [ "$1" = listen ]; then mkdir -p "$D/k"; : >"$D/k/kooka-stop"; SNW=$SN; gone $SNW 20 || kill -KILL $SNW; SN=; rm -rf "$D/k"; fi
 tidy; for f in $LOGS; do [ ! -f "$D/$f.log" ] || { echo "-- $f"; cat "$D/$f.log"; } >>"$G"; done
-grep -vE "^live +[0-9]" "$D/live.log"; grep -E "^(failed|radio|transmitter|it was there)|^sparrow-rx: antenna|protection" "$D/rx.log"; [ "$1" != listen ] || grep -E "^failed|calls:|restart|NOT" "$D/calls.log"
+grep -vE "^live +[0-9]" "$D/live.log"; grep -E "^(failed|radio|transmitter|it was there)|^sparrow-rx: antenna|standing still|the calls go on|ended by themselves|protection" "$D/rx.log"; [ "$1" != listen ] || grep -E "^failed|calls:|restart|NOT" "$D/calls.log"
 [ "$1" != listen ] || ! grep -qE "no answer|got stuck|NOT as before" "$D/calls.log" || say "restart needed"
 Y=$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }
 if [ "$1" = listen ]; then Y=$(sed -n 's/^failed: [0-9]* ms: //p;s/^failed: //p' "$D/calls.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }; fi

@@ -34,7 +34,7 @@ var page []byte
 //go:embed files/*
 var files embed.FS
 
-const version = "S10"
+const version = "S11"
 const remote = "/data/local/tmp/kooka-sparrow"
 
 var onGoggles = []string{"sparrow.sh", "sparrow-core", "sparrow-rx", "ap.bin", "l1c-rx.bin", "l1c-tx.bin", "notes.bin"}
@@ -634,7 +634,7 @@ func (a *App) do(what, arg string) error {
 	case "short", "long":
 		before, secs := "check", "40"
 		if what == "long" {
-			before, secs = "short", "55"
+			before, secs = "short", "55 15:150,32:200"
 		}
 		if err := ready(before); err != nil {
 			return err

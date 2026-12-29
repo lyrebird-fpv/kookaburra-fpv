@@ -72,7 +72,7 @@ The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a 
 - **98.5 % of the video** arrived in 40 seconds at 100 pictures a second.
 - **One radio does it all**, and the Wi-Fi chip stays off.
 
-The delay is about the same. In a second run the picture broke after 51 seconds, when the goggles' software stood still for a moment; that is being worked on. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S10. Read [`sparrow/README.md`](sparrow/README.md) first.
+The delay is about the same. With version S11 the link also got over two short freezes of the goggles' software, 0.15 and 0.2 s, with the picture back after about a third of a second. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S11. Read [`sparrow/README.md`](sparrow/README.md) first.
 
 ## Timeline
 
@@ -80,9 +80,9 @@ The delay is about the same. In a second run the picture broke after 51 seconds,
 |---|---|
 | 27 Dec | First public version: live picture, menu entry, binding, OSD, signal readout. The tinkerglass mod is added |
 | 28 Dec | **35**: can be kept after a restart, and removes its saved data. **36**: faster decoding, less delay, recording. **39**: back to the more reliable connection of version 32, recording while armed, no VTX power settings. First Sparrow version, on a PC only |
-| 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone |
-| Next | Sparrow S11: getting over a short freeze |
-| After that | A way to read the radio's temperatures while it runs, then longer runs, the main radio in the goggles' own menu entry, and the tests below |
+| 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone. S11: gets over a short freeze |
+| Next | A safe way to read the temperatures of the goggles' radio while it transmits |
+| After that | Longer runs, the main radio in the goggles' own menu entry, and the tests below |
 
 There are no dates for what comes next. Each step waits for the one before to work on real goggles.
 
@@ -92,8 +92,8 @@ There are no dates for what comes next. Each step waits for the one before to wo
 
 **To be solved first**
 
-- [ ] The picture comes back quickly after a short freeze of the goggles
-- [ ] The radio's temperatures are read while it transmits. It seems to measure them only when it starts, so Sparrow ends its calls after one minute. That limit stays until this is solved
+- [x] The picture comes back quickly after a short freeze of the goggles: about a third of a second, both times, in one run with S11
+- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. It seems to measure them only when it starts, so Sparrow ends its calls after one minute. That limit stays until this is solved
 - [ ] What makes the goggles' software stand still is found
 - [ ] Sparrow runs from the goggles' menu entry, without a PC
 

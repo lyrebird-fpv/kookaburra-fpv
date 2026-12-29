@@ -14,6 +14,9 @@
 
 static struct { uint32_t have; uint32_t sum_hi, peak; uint64_t sum; } g_call[2]; /* pieces that have come, and what they amount to */
 static uint32_t g_sp_ant, g_sp_end, g_sp_said, g_sp_bad, g_sp_gain_want, g_sp_gain_seq, g_sp_gain_now, g_sp_quiet;
+static uint32_t g_sp_beat, g_sp_beat_ms, g_sp_same; /* a rhythm is there, when it was last in use, the calls are in it again after a stop */
+#define SP_BEAT_MS 800u    /* so long after the calls ended the old rhythm can still be told: the radio's clock goes round in 1024 ms */
+#define SP_LEAD    (5u * FPVOS_SCHED_TICKS_SF)
 
 static void sp_stop(void) { sched_stop(); }
 
@@ -46,8 +49,15 @@ static void sp_start(uint32_t seq) {
     struct fpvos_sched *sc = SCHED;
     if (sc->enable == FPVOS_SCHED_MAGIC || sc->period_q8 != SPARROW_PERIOD_Q8 || sc->slot[seq & 1u].state != FPVOS_SLOT_READY || sc->slot[seq & 1u].seq != seq) { g_sp_bad++; return; }
     sc->consume_seq = seq; sc->hb_age = 0u; sched_hb();
-    sc->anchor_tx = (bb_now() + 20u * FPVOS_SCHED_TICKS_SF) % FPVOS_SCHED_WRAP; sc->anchor_frac = 0u; cm7_dsb(); sc->anchor_gen++; cm7_dsb();
-    sc->enable = FPVOS_SCHED_MAGIC; cm7_dsb();
+    uint32_t tx = (bb_now() + 20u * FPVOS_SCHED_TICKS_SF) % FPVOS_SCHED_WRAP, frac = 0u; g_sp_same = 0u;
+    /* Calls that ended a moment ago, because the goggles' program was silent for too long, go on in the rhythm that they had: the VTX need not look for us again */
+    if (g_sp_beat && (uint32_t)(ap_now_ms() - g_sp_beat_ms) < SP_BEAT_MS && sc->cur_gen == sc->anchor_gen) {
+        uint32_t t = sc->next_tx, f = sc->next_frac, n = 0u; const uint32_t now = bb_now();
+        for (; n < 160u; n++) { const uint32_t ahead = fpvos_sched_sub(t, now); if (ahead >= SP_LEAD && ahead < FPVOS_SCHED_WRAP / 2u) break; fpvos_sched_advance(&t, &f, sc->period_q8); }
+        if (n < 160u && fpvos_sched_sub(t, now) < SP_LEAD + 2u * (sc->period_q8 >> 8)) { tx = t; frac = f; g_sp_same = 1u; }
+    }
+    sc->anchor_tx = tx; sc->anchor_frac = frac; cm7_dsb(); sc->anchor_gen++; cm7_dsb();
+    sc->enable = FPVOS_SCHED_MAGIC; cm7_dsb(); g_sp_beat = 1u; g_sp_beat_ms = ap_now_ms();
 }
 static void sp_packet(void) {
     if (!g_usb.ep1_out_done) { if (!g_usb.ep1_out_busy) (void)s2_dwc3_bulk_rx_arm(&g_usb, DUPLEX_RX_ARM); return; }
@@ -72,6 +82,7 @@ static void sp_packet(void) {
 /* All that goes on besides the samples */
 static void sp_turn(void) {
     (void)s2_dwc3_poll(&g_usb); sp_packet();
+    if (SCHED->enable == FPVOS_SCHED_MAGIC) g_sp_beat_ms = ap_now_ms();
     if (SCHED->enable == FPVOS_SCHED_MAGIC && (uint32_t)(ap_now_ms() - g_sp_said) > SPARROW_QUIET_MS) { sp_stop(); g_sp_quiet++; }
     if (g_sp_gain_seq && LMB->rsp_seq == g_sp_gain_seq) g_sp_gain_seq = 0u;
     if (g_sp_gain_want && !g_sp_gain_seq) { const uint32_t g = g_sp_gain_want & 0xffffu; g_sp_gain_seq = l1c_lite_post(FPVOS_L1C_CMD_SET_GAIN_DB, 0x0fu, g | g << 16, g | g << 16); g_sp_gain_now = g; g_sp_gain_want = 0u; }
@@ -86,7 +97,7 @@ static void sp_stream(uint32_t ant) {
     const uint32_t ring = mb->ring_base, stride = mb->door2_lane_stride, wr0 = mb->door2_wr0;
     struct fpvs_rsp hdr = { FPVS_MAGIC, SPARROW_CMD, 0u, SPARROW_ABI };
     if (usb_send_buf(&hdr, (uint32_t)sizeof hdr) != 0) return;
-    g_sp_ant = ant; g_sp_end = 0u; g_sp_bad = 0u; g_sp_quiet = 0u; g_sp_gain_want = 0u; g_sp_gain_seq = 0u; g_call[0].have = g_call[1].have = 0u; g_sp_said = ap_now_ms();
+    g_sp_ant = ant; g_sp_end = 0u; g_sp_bad = 0u; g_sp_quiet = 0u; g_sp_gain_want = 0u; g_sp_gain_seq = 0u; g_call[0].have = g_call[1].have = 0u; g_sp_said = ap_now_ms(); g_sp_beat = 0u; g_sp_same = 0u;
     uint32_t rd = (REG32(DOOR2_WR_CNT) - wr0) / SPARROW_BLOCK * SPARROW_BLOCK, seq = 0u, lost = 0u, torn = 0u, ping = 0u, idle = ap_now_ms();
     while (!g_sp_end && g_usb.configured) {
         sp_turn();
@@ -101,7 +112,7 @@ static void sp_stream(uint32_t ant) {
             for (uint32_t i = 0u; i < SPARROW_BLOCK; i += 175u) { const uint32_t w = p[i]; const int32_t x = (int16_t)w >> 2, y = (int16_t)(w >> 16) >> 2; s += (uint32_t)(x * x + y * y); sx += x; sy += y; }
             h[SPH_PWR0 + l] = (s - ((uint32_t)(sx * sx) + (uint32_t)(sy * sy)) / 64u) / 4u; } /* 64 samples: the mean of I^2 + Q^2, without the constant that the receiver adds: it differs from antenna to antenna */
         const struct fpvos_sched *sc = SCHED;
-        h[SPH_ON] = (sc->enable == FPVOS_SCHED_MAGIC ? 1u : 0u) | g_sp_quiet << 8; h[SPH_CONSUME] = sc->consume_seq; h[SPH_SLOTS] = sc->slot[0].state | sc->slot[1].state << 4 | (sc->slot[0].seq & 0xfffu) << 8 | (sc->slot[1].seq & 0xfffu) << 20;
+        h[SPH_ON] = (sc->enable == FPVOS_SCHED_MAGIC ? 1u : 0u) | g_sp_same << 1 | g_sp_quiet << 8; h[SPH_CONSUME] = sc->consume_seq; h[SPH_SLOTS] = sc->slot[0].state | sc->slot[1].state << 4 | (sc->slot[0].seq & 0xfffu) << 8 | (sc->slot[1].seq & 0xfffu) << 20;
         h[SPH_FIRES] = sc->fires; h[SPH_MISSES] = sc->misses; h[SPH_LATE] = sc->late; h[SPH_DONE] = sc->done; h[SPH_WDOG] = sc->wd_trips;
         h[SPH_REJECTS] = mb->tx_rejects; h[SPH_WHY] = REG32(0x733f86f0u); h[SPH_TEMPS] = DTLM->temps_word; h[SPH_SOLVED0] = DTLM->solved_word0; h[SPH_SOLVED1] = DTLM->solved_word1; h[SPH_TXREJ] = DTLM->reject_mask;
         h[SPH_BANK1] = mb->fem_lna_mask; h[SPH_TORN] = torn; h[SPH_BADCALL] = g_sp_bad; h[SPH_GAIN] = g_sp_gain_now; h[SPH_L1C] = mb->heartbeat; h[SPH_FAULT] = mb->state | mb->fault_cfsr << 4; h[SPH_AFE] = mb->afe_locked; h[SPH_DUTY] = DTLM->duty_ticks; h[SPH_CHECK] = ~seq;
