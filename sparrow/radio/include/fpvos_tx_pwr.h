@@ -38,14 +38,14 @@
 #else
 #define FPVOS_TX_AMT_TABLE_ADDR   0x73005000u
 #endif
-#ifdef TG_S2DSP_SCP_TEMP_PA0_ADDR
+#if 0 /* Kookaburra: see patch.py */
 #define FPVOS_TX_SCP_TEMP_PA0     ((uint32_t)TG_S2DSP_SCP_TEMP_PA0_ADDR)
 #define FPVOS_TX_SCP_TEMP_PA1     ((uint32_t)TG_S2DSP_SCP_TEMP_PA1_ADDR)
 #define FPVOS_TX_SCP_TEMP_DIE     ((uint32_t)TG_S2DSP_SCP_TEMP_DIE_ADDR)
 #else
-#define FPVOS_TX_SCP_TEMP_PA0     0x61000540u
-#define FPVOS_TX_SCP_TEMP_PA1     0x61000544u
-#define FPVOS_TX_SCP_TEMP_DIE     0x61000714u
+#define FPVOS_TX_SCP_TEMP_PA0     0x6100053cu
+#define FPVOS_TX_SCP_TEMP_PA1     0x61000540u
+#define FPVOS_TX_SCP_TEMP_DIE     0x610006d4u
 #endif
 
 #define FPVOS_TX_PWR_HDR_OFF      0x0160u /* SDRH + table header bytes in pwr.bin before block 0 */

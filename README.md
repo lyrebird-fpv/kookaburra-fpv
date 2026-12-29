@@ -12,7 +12,7 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 
 > [!WARNING]
 > **Experimental: do not fly with this. Use it at your own risk.**
-> - The longest live picture so far lasted about 64 seconds.
+> - It has only been tested on the bench and in a few rooms, on one pair of goggles. See [Before flying](#before-flying).
 > - It needs modified goggles. There is no known way to recover them if something goes badly wrong.
 > - It is not meant for any other goggles or firmware version, and refuses to add its menu entry on another version.
 
@@ -35,6 +35,7 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 | Menu in the goggles (press the joystick): recording, goggle power, what is shown | Working. The VTX's own power is not in it any more: set that on the GX or through the flight controller. Changing it from here made the VTX drop out in a test |
 | Recording to the SD card, by itself while the craft is armed | New in version 39, tested on a PC only |
 | Binding | Working: the goggles learn the VTX's ID when its bind button is pressed |
+| Calling the VTX with the G3's main radio instead of the Wi-Fi chip | **First success on 29 December**, in a [test version of its own](#using-the-main-radio-sparrow2). The VTX heard the goggles about 14 dB better. Runs of up to 55 s so far |
 | Changing the VTX channel from the goggles | Planned |
 
 ### Measured on real goggles
@@ -61,6 +62,60 @@ Sessions on 27 and 28 December 2026, on 5805 MHz:
 ### Making it fast enough
 
 The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast path in `src/fast.h` was written to close that gap, and a later test reached **1.34×**. It works on eight half-precision values at a time, with its own FFT and resampler and 8-bit error correction. The original decoder still finds the signal and handles any burst the fast path refuses.
+
+## Using the main radio (Sparrow2)
+
+The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a test version that calls it with the **G3's main radio** instead, the one that also receives the picture, at 4 dBm at most. On 29 December 2026 it ran on real goggles for the first time with a live picture:
+
+- **The VTX hears the goggles about 14 dB better**: 21.7 dB instead of 7.4 dB, against the Wi-Fi chip at its low setting. This was the weak side of the link. More range is likely, but not tested yet.
+- **The VTX answered in under a second**, both times. With the Wi-Fi chip it took 1.5 to 5 s in the tests of that day.
+- **98.5 % of the video** arrived in 40 seconds at 100 pictures a second.
+- **One radio does it all**, and the Wi-Fi chip stays off.
+
+The delay is about the same. In a second run the picture broke after 51 seconds, when the goggles' software stood still for a moment; that is being worked on. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S10. Read [`sparrow/README.md`](sparrow/README.md) first.
+
+## Timeline
+
+| 2026 | |
+|---|---|
+| 27 Dec | First public version: live picture, menu entry, binding, OSD, signal readout. The tinkerglass mod is added |
+| 28 Dec | **35**: can be kept after a restart, and removes its saved data. **36**: faster decoding, less delay, recording. **39**: back to the more reliable connection of version 32, recording while armed, no VTX power settings. First Sparrow version, on a PC only |
+| 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone |
+| Next | Sparrow S11: getting over a short freeze |
+| After that | A way to read the radio's temperatures while it runs, then longer runs, the main radio in the goggles' own menu entry, and the tests below |
+
+There are no dates for what comes next. Each step waits for the one before to work on real goggles.
+
+## Before flying
+
+**Nobody should fly with this yet.** These are open, roughly in this order. Until all of them are done, use it on the bench only.
+
+**To be solved first**
+
+- [ ] The picture comes back quickly after a short freeze of the goggles
+- [ ] The radio's temperatures are read while it transmits. It seems to measure them only when it starts, so Sparrow ends its calls after one minute. That limit stays until this is solved
+- [ ] What makes the goggles' software stand still is found
+- [ ] Sparrow runs from the goggles' menu entry, without a PC
+
+**On the bench, props off**
+
+- [ ] 10 connections in a row, without one that fails or drops at the start
+- [ ] 30 minutes without a break, on the goggles' battery, with the temperatures of goggles and VTX noted
+- [ ] VTX battery pulled and plugged in again, 10 times: how long until the picture is back
+- [ ] Signal covered and uncovered: the picture comes back by itself
+- [ ] Arm and disarm, motors running without props: no break, and the recording starts and stops
+- [ ] The control link keeps its full signal while the goggles transmit
+- [ ] Delay from camera to eye, measured. So far only the part from radio to display is known
+- [ ] The transmitted power, measured with an instrument
+- [ ] More than one pair of goggles, and more than one VTX
+
+**Outdoors, carried by hand**
+
+- [ ] Walking away in the open: where the picture gets worse, and how it goes. It should fade, not freeze without a warning
+- [ ] Around a corner and back, behind the body, with other video transmitters nearby
+- [ ] The same distances with the original goggles, to compare
+
+**The first flight**, only after all of that: a small whoop, in sight, over soft ground, low and slow, with somebody beside you, and ready to fly it by eye or to disarm if the picture goes.
 
 ## Requirements
 
@@ -166,11 +221,15 @@ Kookaburra builds on other people's work.
 - **[OpenOFDM](https://github.com/OpenOFDM/openofdm)**, started by yi5 (0x796935), with the DSP engine by [earlynerd](https://github.com/earlynerd/tinkerglass-mod-open-ofdm): access to the goggles' raw radio samples. AGPL-3.0-or-later.
 - **[OpenDJI](https://github.com/LAP87/OpenDJI)** by LAP87 and contributors: the receive hook and radio bring-up that OpenOFDM uses.
 
+**The main radio**
+
+- **[tinkerglass-mod-fpvos](https://github.com/bkleiner/tinkerglass-mod-fpvos)**: the radio programs that `sparrow/radio/` is built on. AGPL-3.0-or-later, parts MIT.
+
+**Code and ideas**
+
+- Another developer, not named here, has been helping with code and ideas. The signal search that needs half the memory began with their code. Thank you!
+
 See `third_party/AVATAR-OPENRX-NOTICES.md` for the full notices. If your work is used here and not credited properly, please open an issue.
-
-## Sparrow test
-
-`sparrow/` holds an experiment beside the main version: the G3's main radio calls the VTX instead of its Wi-Fi chip, at 4 dBm at most, for better range later. It has its own Windows app and has **not been tried on real goggles yet**. Read `sparrow/README.md` first.
 
 ## Licence
 

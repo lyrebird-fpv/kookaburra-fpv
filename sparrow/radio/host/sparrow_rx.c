@@ -21,6 +21,7 @@
 #include "fpvos_tx_cal.h"
 #include "sparrow.h"
 #include "level.h"
+#include "offset.h"
 #if defined(__aarch64__)
 #include <arm_neon.h>
 #endif
@@ -64,11 +65,21 @@ static int calls_open(const char *f) {
         { SAY("failed: call %d has the wrong strength (%.0f, peak %d)\n", i, rms, pk); return -1; } }
     return 0; }
 
+/* The goggles' own processor, on the same board: its sensors go on measuring while the radio's do not. The middle one of them, or -1 */
+static int board_c(void) { const char *root = testenv("SPARROW_ROOT"); char p[300], b[32]; int t[8], n = 0; for (int i = -1; i < 8; i++) { if (i < 0) snprintf(p, sizeof p, "%s" TG_PATH_SOC_MONITOR "/start", root ? root : ""); else snprintf(p, sizeof p, "%s" TG_PATH_SOC_MONITOR "/temp%d", root ? root : "", i);
+        const int f = open(p, O_RDONLY | O_CLOEXEC); if (f < 0) break; const ssize_t k = read(f, b, sizeof b - 1); close(f); if (k <= 0) break; b[k] = 0; const int x = atoi(b); if (i < 0) { if (!x) return -1; continue; } int j = n++; while (j && t[j - 1] > x) { t[j] = t[j - 1]; j--; } t[j] = x; }
+    return n ? (t[n / 2] + 500) / 1000 : -1; }
+/* The temperatures are written down by a processor of its own, which starts together with the radio: until it has done so there is anything in their places, and that may look like a temperature.
+ * So they have to be there, below the limits, and like each other, five times in a row. Up to 25 s for that. */
+static int temps_ok(void) { int row = 0; char was[120] = ""; for (int i = 0; i < 100 && row < 5 && !asked(); i++) { int16_t a[4] = {0}, d[2] = {0}; const int got = s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_PA0, (uint8_t *)a, 8, 1000) == 0 && s2_bridge_read_shm(FPVOS_TX_SCP_TEMP_DIE, (uint8_t *)d, 4, 1000) == 0; const int p0 = a[0], p1 = a[2]; const double c = .1 * d[0];
+        const int ok = got && p0 > 5 && p0 < 80 && p1 > 5 && p1 < 80 && c > 5 && c < 90 && abs(p0 - p1) <= 25 && fabs(c - p0) <= 35; row = ok ? row + 1 : 0; char t[120]; snprintf(t, sizeof t, "amplifiers %d and %d C, chip %.1f C", p0, p1, c); if (strcmp(t, was)) { printf("temperatures: %.1f s: %s%s\n", i * .25, t, ok ? "" : ", not to be believed or too hot"); snprintf(was, sizeof was, "%s", t); } if (row < 5) usleep(no_load() ? 20000 : 250000); }
+    return row >= 5; }
+
 /* ---- readying the transmitter. Whatever is not as it should be ends it ---- */
 #define TX_ANT 2u
 static void tlm_say(const char *w, const struct fpvos_l1c_tx_tlm *t) { char r[128]; fpvos_tx_fmt_reject(t->reject_mask, r, sizeof r);
     SAY("%s: limit %+.1f dBm, asked for %+.1f, set to %+.1f dBm (gain step %u, 0x%02x, 0x%02x), amplifiers %d and %d C, chip %.1f C, tables %u, %s\n", w, .5 * (int8_t)(t->solved_word1 & 255), .5 * FPVOS_TX_MAX_CAP_HDB, .5 * (int8_t)(t->solved_word1 >> 8 & 255), t->solved_word0 & 255, t->solved_word0 >> 8 & 255, t->solved_word0 >> 16 & 255, (int8_t)(t->temps_word & 255), (int8_t)(t->temps_word >> 8 & 255), .1 * (int16_t)(t->temps_word >> 16), t->valid_mask, r); }
-static int tx_tables(void) { char cc[4] = {0}; const uint32_t reg = s2_detect_region_block(cc); struct fpvos_l1c_tx_tlm t; memset(&t, 0, sizeof t);
+static int tx_tables(void) { if (!temps_ok()) { SAY("failed: the temperatures could not be read, or it is too hot, so nothing was sent\n"); return -1; } char cc[4] = {0}; const uint32_t reg = s2_detect_region_block(cc); struct fpvos_l1c_tx_tlm t; memset(&t, 0, sizeof t);
     if (s2_bridge_tx_pwr_init(reg, FPVOS_TX_MAX_CAP_HDB, &t, 3000) != 0 || t.valid_mask != 7u || t.user_cap_hdb > FPVOS_TX_MAX_CAP_HDB) { SAY("failed: the goggles' own calibration tables could not be used (%u, temperatures %u), so nothing was sent\n", t.valid_mask, t.temp_flags); return -1; } SAY("transmitter: region %u (%s)\n", reg, cc); return 0; }
 static int tx_power(void) { struct fpvos_l1c_tx_tlm t; memset(&t, 0, sizeof t); const int r = s2_bridge_tx_pwr_set(0u, TX_ANT, 2u, 0u, 0u, (int8_t)FPVOS_TX_MAX_CAP_HDB, 2u, 0, &t, 3000); tlm_say("transmitter", &t);
     if (r != 0 || t.reject_mask || (int8_t)(t.solved_word1 >> 8 & 255) > FPVOS_TX_MAX_CAP_HDB) { SAY("failed: the power could not be set safely, so nothing was sent\n"); return -1; } return 0; }
@@ -77,7 +88,8 @@ static int tx_config(int live) {
     s2_sched_cfg c; memset(&c, 0, sizeof c); c.period_q8 = SPARROW_PERIOD_Q8; c.lat_total = TG_S2DSP_L1C_LITE_RFC_LATENCY_TICKS + AR8030_S2_PRE_SLOT_ADVANCE; c.burst_ticks = ar8030_s2_txdfe_burst_ticks(SPARROW_TX_SAMPLES); c.slot_addr[0] = S2_TX_SLOT0; c.slot_addr[1] = S2_TX_SLOT1; c.slot_nsamp[0] = c.slot_nsamp[1] = SPARROW_TX_SAMPLES;
     if (c.burst_ticks > FPVOS_L1C_MAX_BURST_TICKS) return -1; static const uint32_t spi[2] = { 0x0780u, 0x7c00u }, desc[7] = { 0x383c0028u, 0x27u, 0x90000000u, 0xau, 0x10000000u, 1u, 1u }; ar8030_s2_rfc_tx_prog p; uint32_t d[2][AR8030_S2_TXDFE_DESC_WORDS];
     if (live) { const ar8030_s2_rfc_tx_fe_opts fe = { .fem_bank1_en = 1u, .fem_bank1_tx = 0x57u, .fem_bank1_rx = 0x4bu, .fem_bank2_en = 1u, .fem_bank2_tx = 1u, .fem_bank2_rx = 2u, .rx_off = 1u, .rx_mute = 1u };      // as fpvos has it on these goggles
-        if (ar8030_s2_build_rfc_tx_prog_ex(AR8030_S2_TX_5G_SPI_PORT, 1u, 0u, 0x20u, c.burst_ticks, &fe, &p) || ar8030_s2_build_txdfe_desc(S2_TX_SLOT0, SPARROW_TX_SAMPLES, 0x50u, d[0]) || ar8030_s2_build_txdfe_desc(S2_TX_SLOT1, SPARROW_TX_SAMPLES, 0x51u, d[1])) return -1;
+        if (ar8030_s2_build_rfc_tx_prog_ex(AR8030_S2_TX_5G_SPI_PORT, 1u, 0u, 0x20u, c.burst_ticks, &fe, &p) || ar8030_s2_build_txdfe_desc(S2_TX_SLOT0, SPARROW_TX_SAMPLES, 0x50u, d[0]) || ar8030_s2_build_txdfe_desc(S2_TX_SLOT1, SPARROW_TX_SAMPLES, 0x51u, d[1]) ||
+            ar8030_s2_txdfe_rate(d[0], 15.36e6) || ar8030_s2_txdfe_rate(d[1], 15.36e6)) return -1;      // the converter runs at 247 MHz, not at 245.76: without this a call goes out 0.5 % too fast, which no receiver can follow
         c.flags = S2_SCHED_F_LIVE | S2_SCHED_F_WAIT; c.spi_words = p.spi_words; c.spi_cnt = p.spi_count; c.desc_words = p.desc_words; c.desc_cnt = p.desc_count; c.txdfe[0] = d[0]; c.txdfe[1] = d[1]; }
     else { c.spi_words = spi; c.spi_cnt = 2; c.desc_words = desc; c.desc_cnt = 7; }
     s2_sched_tlm t; if (s2_bridge_sched_config(&c, &t, 3000) != 0) { SAY("failed: the radio did not take the calls' timing\n"); return -1; } SAY("transmitter: %s, one call of %.2f ms every %.3f ms\n", live ? "ready" : "practice, the transmitter is left out", c.burst_ticks / 122880., SPARROW_PERIOD_Q8 / 256. / 122880.); return 0; }
@@ -86,20 +98,14 @@ static int tx_config(int live) {
 #define RING_N (1u << 22)
 static struct { int16_t *p; uint64_t *at; uint64_t w; } G; static int out = -1;
 static int ring_open(const char *f) { struct stat st; const int fd = open(f, O_RDWR | O_CLOEXEC); if (fd < 0) return -1; int ok = -1; if (!fstat(fd, &st) && (size_t)st.st_size == RING_N * 4u + 4096u) { void *m = mmap(NULL, RING_N * 4u + 4096u, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (m != MAP_FAILED) { G.p = m; G.at = (uint64_t *)((uint8_t *)m + RING_N * 4u); ok = 0; } } close(fd); return ok; }
-static uint32_t peak_copy(int16_t *d, const uint8_t *s, uint32_t n) {      // n values; the largest of them
-    uint32_t m = 0, i = 0;
-#if defined(__aarch64__)
-    int16x8_t k = vdupq_n_s16(0); for (; i + 16 <= n; i += 16) { const int16x8_t a = vld1q_s16((const int16_t *)(const void *)(s + 2 * i)), b = vld1q_s16((const int16_t *)(const void *)(s + 2 * i + 16)); vst1q_s16(d + i, a); vst1q_s16(d + i + 8, b); k = vmaxq_s16(k, vmaxq_s16(vabsq_s16(a), vabsq_s16(b))); } m = (uint32_t)vmaxvq_s16(k);
-#endif
-    for (; i < n; i++) { int16_t x; memcpy(&x, s + 2 * i, 2); d[i] = x; const uint32_t y = (uint32_t)(x < 0 ? -x : x); if (y > m) m = y; } return m; }
 struct frame { uint16_t m0, m1, seq; uint8_t fmt, sh; uint16_t n, peak, lost0, lost1; };
 static void ring_quiet(uint64_t n) { while (n) { const uint32_t o = (uint32_t)(G.w & (RING_N - 1u)), k = n < RING_N - o ? (uint32_t)n : RING_N - o; if (G.p) memset(G.p + 2u * o, 0, k * 4u); G.w += k; n -= k; } }
 
-static struct { _Atomic int set; /* -1 silent, 0 search, 1 connected */ _Atomic uint32_t fires, blocks; _Atomic int live, over; const char *link, *state; double idle; } C;
+static struct { _Atomic int set; /* -1 silent, 0 search, 1 connected */ _Atomic uint32_t fires, blocks, off; _Atomic int gain, board, hot; _Atomic int live, over; const char *link, *state; double idle; } C;
 static struct { uint32_t h[SPARROW_HEAD_WORDS]; } last;
 struct out_pk { uint32_t head[4]; const uint8_t *data; uint32_t len; };
 static struct out_pk oq[32]; static int on_, oh; static void push(uint32_t op, uint32_t a0, uint32_t a1, const void *d, uint32_t n) { if (on_ == 32) return; struct out_pk *p = &oq[(oh + on_++) % 32]; p->head[0] = SPARROW_PK_MAGIC; p->head[1] = op; p->head[2] = a0; p->head[3] = a1; p->data = d; p->len = n; }
-static const char *why_text(uint32_t w) { static const char *const t[6] = { "", "the amplifier was still on after a call", "half an hour of calls is over", "the power was above the limit", "this radio program cannot transmit", "a program that does not belong to a call would have switched the amplifier on" }; return w < 6 ? t[w] : "?"; }
+static const char *why_text(uint32_t w) { static const char *const t[7] = { "", "the amplifier was still on after a call", "half an hour of calls is over", "the power was above the limit", "this radio program cannot transmit", "a program that does not belong to a call would have switched the amplifier on", "one minute of calls is over, and the temperatures were not measured again meanwhile" }; return w < 7 ? t[w] : "?"; }
 /* Reads the radio until it is told to end. calls: send; dry: for so many seconds, with `hush` a silence of ours in the middle. 0: ended as asked, -1 the stream broke, -2 a protection ended it for good */
 static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
     (void)mhz; int ei = 0, eo = 0; const int fd = bridge_open(&ei, &eo); if (fd < 0) return -1; struct fpvs_req rq = { FPVS_MAGIC, SPARROW_CMD, 0u, SPARROW_ABI }; struct fpvs_rsp rs; memset(&rs, 0, sizeof rs); int rn = 0;
@@ -122,9 +128,9 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
                 /* a whole block */
                 const uint32_t lost = nblk ? hd[SPH_LOST] - lost0 : 0; lost0 = hd[SPH_LOST]; memcpy(last.h, hd, sizeof hd); nblk++; C.blocks = nblk; C.fires = hd[SPH_FIRES]; uint32_t peak = 0;
                 { const uint64_t lo = (uint64_t)lost * SPARROW_BLOCK; if (G.at) { __atomic_store_n(G.at, G.w + (lo > RING_N ? 0 : lo) + SPARROW_BLOCK, __ATOMIC_RELEASE); if (lo && lo <= RING_N / 2) ring_quiet(lo); }
-                  int16_t *d = NULL; const uint32_t oo = (uint32_t)(G.w & (RING_N - 1u)); static int16_t tmp[2u * SPARROW_BLOCK]; if (G.p && oo + SPARROW_BLOCK <= RING_N) d = G.p + 2u * oo; peak = peak_copy(d ? d : tmp, blk, 2u * SPARROW_BLOCK); if (G.p && !d) { const uint32_t a = RING_N - oo; memcpy(G.p + 2u * oo, tmp, a * 4u); memcpy(G.p, tmp + 2u * a, (SPARROW_BLOCK - a) * 4u); } G.w += SPARROW_BLOCK;
+                  int16_t *d = NULL; const uint32_t oo = (uint32_t)(G.w & (RING_N - 1u)); static int16_t tmp[2u * SPARROW_BLOCK]; if (G.p && oo + SPARROW_BLOCK <= RING_N) d = G.p + 2u * oo; static offset_t of; offset_look(&of, blk, SPARROW_BLOCK); peak = offset_copy(&of, d ? d : tmp, blk, 2u * SPARROW_BLOCK); C.off = (uint32_t)lrint(hypot(of.is[0], of.is[1])); C.gain = now; if (G.p && !d) { const uint32_t a = RING_N - oo; memcpy(G.p + 2u * oo, tmp, a * 4u); memcpy(G.p, tmp + 2u * a, (SPARROW_BLOCK - a) * 4u); } G.w += SPARROW_BLOCK;
                   if (peak > pk) pk = peak; clip += peak > 1700u; const uint32_t l32 = lo > 0xffffffffu ? 0xffffffffu : (uint32_t)lo; two[nt] = (struct frame){ 0x5149, 0x3150, (uint16_t)(0x4000 | (now + 64)), 0x80 | 10, 0, SPARROW_BLOCK, (uint16_t)peak, (uint16_t)l32, (uint16_t)(l32 >> 16) }; if (++nt == 2) { nt = 0; if (out >= 0) { const uint8_t *b = (const uint8_t *)two; size_t m = sizeof two; while (m) { const ssize_t w = write(out, b, m); if (w > 0) { b += w; m -= (size_t)w; } else if (errno != EINTR || stop) { if (!stop) SAY("sparrow-rx: the reader is gone\n"); stop = 1; break; } } } } }
-                if (!fixed) { const int g = level_frame(&lv, peak); if (g != now) { push(SPARROW_PK_GAIN, (uint32_t)g & 0xffffu, 0, NULL, 0); now = g; } }
+                if (!fixed) { const int g = level_frame(&lv, peak); if (g != now) { SAY("sparrow-rx: %.1f s: gain %d instead of %d, the middle was %d\n", (double)(now_us() - t0) / 1e6, g, now, lv.mid); push(SPARROW_PK_GAIN, (uint32_t)g & 0xffffu, 0, NULL, 0); now = g; } }
                 /* the antenna that hears best, by the middle of 64 looks: our own calls are only one seventh of the time */
                 for (int a = 0; a < 4; a++) pw[a][np] = hd[SPH_PWR0 + a]; if (++np == 64) { np = 0; uint32_t m[4]; for (int a = 0; a < 4; a++) { for (int i = 1; i < 64; i++) { const uint32_t v = pw[a][i]; int j = i; while (j && pw[a][j - 1] > v) { pw[a][j] = pw[a][j - 1]; j--; } pw[a][j] = v; } m[a] = pw[a][40]; } int b = 0; for (int a = 1; a < 4; a++) if (m[a] > m[b]) b = a; if (b != ant && m[b] > m[ant] / 5u * 8u) { better = b == cand ? better + 1 : 1; cand = b; if (better >= 8) { SAY("sparrow-rx: antenna %d instead of %d (%u, %u)\n", b, ant, m[b], m[ant]); ant = b; better = 0; push(SPARROW_PK_ANT, (uint32_t)b, 0, NULL, 0); } } else better = 0; }
                 /* calls */
@@ -138,7 +144,7 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
                         if (prime && !--prime) { push(SPARROW_PK_START, first, 0, NULL, 0); going = 1; } } }
             }
             if (r || ended) continue; x->status = 0; x->actual_length = 0; if (ioctl(fd, USBDEVFS_SUBMITURB, x) < 0) { r = -1; break; } inf++; }
-        if (t - said > 2000000u) { SAY("sparrow-rx: %.1f MB/s, peak %u, middle %d, gain %d, %u loud, antenna %d, lost %u, torn %u, calls %u (missed %u, late %u, finished %u), amplifiers %d and %d C, chip %.0f C, waited %.1f ms at worst\n", (double)bytes / (double)(t - said), pk, lv.mid, now, clip, ant, last.h[SPH_LOST], last.h[SPH_TORN], last.h[SPH_FIRES], last.h[SPH_MISSES], last.h[SPH_LATE], last.h[SPH_DONE], (int8_t)(last.h[SPH_TEMPS] & 255), (int8_t)(last.h[SPH_TEMPS] >> 8 & 255), .1 * (int16_t)(last.h[SPH_TEMPS] >> 16), worst / 1e3); said = t; bytes = 0; pk = clip = 0; worst = 0; } }
+        if (t - said > 2000000u) { char hot[120] = "temperatures not read while it only listens"; if (calls) snprintf(hot, sizeof hot, "amplifiers %d and %d C, chip %.0f C, goggles' processor %d C", (int8_t)(last.h[SPH_TEMPS] & 255), (int8_t)(last.h[SPH_TEMPS] >> 8 & 255), .1 * (int16_t)(last.h[SPH_TEMPS] >> 16), C.board); SAY("sparrow-rx: %.1f MB/s, peak %u, middle %d, gain %d, offset %u taken out, %u loud, antenna %d, lost %u, torn %u, calls %u (missed %u, late %u, finished %u), %s, waited %.1f ms at worst\n", (double)bytes / (double)(t - said), pk, lv.mid, now, (unsigned)C.off, clip, ant, last.h[SPH_LOST], last.h[SPH_TORN], last.h[SPH_FIRES], last.h[SPH_MISSES], last.h[SPH_LATE], last.h[SPH_DONE], hot, worst / 1e3); said = t; bytes = 0; pk = clip = 0; worst = 0; } }
     /* whatever happened: the last word is that the calls end */
     if (!end_sent) { const uint32_t e[4] = { SPARROW_PK_MAGIC, SPARROW_PK_END, 0, 0 }; (void)usb_bulk(fd, eo, e, sizeof e, 200); } for (int i = 0; i < NU; i++) (void)ioctl(fd, USBDEVFS_DISCARDURB, &u[i]); for (int i = 0; i < NO; i++) if (ob_[i]) (void)ioctl(fd, USBDEVFS_DISCARDURB, &o[i]);
     while (inf > 0 || oinf > 0) { struct usbdevfs_urb *x = NULL; if (ioctl(fd, USBDEVFS_REAPURB, &x) < 0) { if (errno == EINTR) continue; break; } if (x >= o && x < o + NO) oinf--; else inf--; } on_ = 0; close(fd); g_bridge_stale_ms = 100; if (hush && !silent_g && r == 0) { SAY("failed: our silence did not end the calls\n"); r = -2; } return r; }
@@ -147,8 +153,11 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
 static void word(const char *w, const char *says) { SAY("state: %s\n", says); if (!C.state) return; char t[300]; snprintf(t, sizeof t, "%s.new", C.state); FILE *f = fopen(t, "w"); if (f) { fprintf(f, "%s\n", w); fclose(f); rename(t, C.state); } }
 static void heard(double *any, double *vid) { *any = *vid = 1e6; FILE *f = C.link ? fopen(C.link, "r") : NULL; if (!f) return; unsigned long long a = 0, v = 0; const int n = fscanf(f, "%llu %llu", &a, &v); fclose(f); const double t = (double)(now_us() / 1000u); if (n == 2) { if (a) *any = (t - (double)a) / 1e3; if (v) *vid = (t - (double)v) / 1e3; } }
 static void dump(const char *f) { if (!G.p || !f) return; const uint64_t w = __atomic_load_n(G.at, __ATOMIC_ACQUIRE); const uint32_t n = 80u * SPARROW_BLOCK; if (w < n + SPARROW_BLOCK) return; int16_t *b = malloc(n * 4u); if (!b) return; uint64_t a = w - n - SPARROW_BLOCK; for (uint32_t i = 0; i < n;) { const uint32_t o = (uint32_t)((a + i) & (RING_N - 1u)), k = n - i < RING_N - o ? n - i : RING_N - o; memcpy(b + 2u * i, G.p + 2u * o, k * 4u); i += k; } FILE *q = fopen(f, "wb"); if (q) { fwrite(b, 4, n, q); fclose(q); SAY("sparrow-rx: kept 40 ms of samples\n"); } free(b); }
-static void *mind(void *x) { (void)x; double b = now_us() / 1e6, since = -1, alone = b; int st = 0, dumped = 0, dumps = 0; const char *df = getenv("SPARROW_DUMP"); if (C.live) { C.set = 0; word("look", "looking for the VTX"); } else word("look", "listening only");
+static void *mind(void *x) { (void)x; double b = now_us() / 1e6, since = -1, alone = b; int st = 0, dumped = 0, dumps = 0, more = 0, was_g = 99, cold = -1; double more_at = b + 14, warm_at = 0; const char *df = getenv("SPARROW_DUMP"); if (C.live) { C.set = 0; word("look", "looking for the VTX"); } else word("look", "listening only");
     while (!C.over && !stop) { usleep(40000); double q, v; heard(&q, &v); const double t = now_us() / 1e6; if (!dumped && C.blocks > 4000 && (q < .2 || t - b > 8)) { dump(df); dumped = 1; } if (dumped && !dumps && v < .5 && t - b > 2) { char p[300]; if (df) { snprintf(p, sizeof p, "%s2", df); dump(p); } dumps = 1; }
+        /* no picture: a few more looks at what is there, soon after the gain has changed and every 12 s */
+        if (was_g != C.gain) { if (was_g != 99 && t - b > 2.5 && more_at > t + .4) more_at = t + .4; was_g = C.gain; } if (df && v > 2 && more < 5 && t > more_at) { char p[300]; snprintf(p, sizeof p, "%s%d", df, 3 + more++); dump(p); SAY("sparrow-rx: they are number %d, at gain %d\n", 2 + more, C.gain); more_at = t + 12; }
+        if (C.live && t - warm_at > 1) { warm_at = t; const int now_c = board_c(); if (now_c >= 0 && cold < 0) cold = now_c; C.board = now_c; if (now_c >= 80 || (now_c >= 0 && now_c - cold >= 15)) { SAY("failed: the goggles are getting too warm (%d C, %d C at the start), so the calls were ended\n", now_c, cold); C.hot = 1; C.over = 1; break; } }
         if (q < 1) alone = t; if (C.idle > 0 && t - alone > C.idle) { word("over", "no VTX for a long time"); C.over = 1; break; } if (q < .25) { if (since < 0) since = t; } else since = -1;
         if (!C.live) { static int on; const int w = v < 1; if (w != on) { on = w; word(on ? "on" : "look", on ? "video" : "no video"); } continue; }
         if (st == 0 && t - b > 1.1 && since > 0 && t - since > .3) { C.set = 1; st = 1; b = t; word("on", "connected"); }
@@ -161,7 +170,7 @@ static int audit(void) {
     char *av[] = { (char *)"x", (char *)"tx-safe", (char *)"audit", (char *)"--cap-dbm=31", NULL }; if (load(1) < 0) { SAY("failed: the radio did not start\n"); return 1; } int bad_ = 0; struct fpvos_l1c_tx_tlm t; memset(&t, 0, sizeof t); (void)av;
 #define TRY(what, ok) do { const int k_ = (ok); printf("%s: %s\n", k_ ? "good" : "NOT GOOD", what); if (!k_) bad_++; } while (0)
     char cc[4] = {0}; const uint32_t reg = s2_detect_region_block(cc); uint8_t b[4]; TRY("the radio's memory can be read", s2_bridge_read_shm(0x73000000u, b, 4, 2000) == 0); TRY("nothing can be written into the radio from outside", s2_bridge_write_shm(0x73000000u, b, 4, 1500) != 0);
-    const int in = s2_bridge_tx_pwr_init(reg, 62, &t, 3000); printf("calibration tables %u, region %u (%s), amplifiers %d and %d C, chip %.1f C\n", t.valid_mask, reg, cc, (int8_t)(t.temps_word & 255), (int8_t)(t.temps_word >> 8 & 255), .1 * (int16_t)(t.temps_word >> 16)); TRY("the goggles' own calibration tables are complete and the temperatures can be read", in == 0 && t.valid_mask == 7u && (t.temp_flags & 1u) && !(t.temp_flags & 4u));
+    const int warm = temps_ok(); const int in = s2_bridge_tx_pwr_init(reg, 62, &t, 3000); printf("calibration tables %u, region %u (%s), amplifiers %d and %d C, chip %.1f C\n", t.valid_mask, reg, cc, (int8_t)(t.temps_word & 255), (int8_t)(t.temps_word >> 8 & 255), .1 * (int16_t)(t.temps_word >> 16)); TRY("the goggles' own calibration tables are complete and the temperatures can be read", in == 0 && warm && t.valid_mask == 7u && (t.temp_flags & 1u) && !(t.temp_flags & 4u));
     TRY("a limit of 31 dBm is refused, 4 dBm stays", t.user_cap_hdb == 8);
     (void)s2_bridge_tx_pwr_set(5805500u, TX_ANT, 2u, 0u, 0u, 62, 2u, 1, &t, 2000); TRY("asked for 31 dBm, the radio sets 4 dBm at most", t.reject_mask == 0u && (int8_t)(t.solved_word1 >> 8 & 255) <= 8 && (int8_t)(t.solved_word1 >> 8 & 255) >= -8); tlm_say("channel 5805", &t);
     const uint32_t f[3] = { 5725000u, 5845000u, 5400000u }; for (int i = 0; i < 3; i++) { (void)s2_bridge_tx_pwr_set(f[i], TX_ANT, 2u, 0u, 0u, 8, 0u, 1, &t, 2000); char w[80]; snprintf(w, sizeof w, "%u MHz is refused", f[i] / 1000u); TRY(w, t.reject_mask != 0u); }
@@ -171,10 +180,19 @@ static int audit(void) {
     if (!testenv("SPARROW_NOCAL")) TRY("the transmitter calibrates inside the chip with the amplifier off", tx_cal() == 0);
     TRY("the radio receives in the way the picture needs", tune(5805, 10) == 0); if (!bad_) TRY("the power for 5805 MHz", tx_power() == 0); if (bad_) printf("failed: %d of the protections did not answer as they should\n", bad_); return bad_ ? 1 : 0; }
 
+/* ---- what the radio's small processor writes down about temperatures: read again and again with the program that cannot transmit, to find out where these goggles keep them ---- */
+static int sensors(const char *to, int looks) {
+    enum { AT = 0x61000000, LEN = 8192, PART = 1024 }; static uint8_t b[LEN]; FILE *f = fopen(to, "wb"); if (!f) { SAY("failed: no file for the sensors\n"); return 1; } int r = 1;
+    if (load(0) < 0 || tune(5805, 10) < 0) SAY("failed: the radio did not start for reading the sensors\n");
+    else { const uint64_t t0 = now_us(); r = 0; for (int k = 0; k < (no_load() ? 2 : looks) && !stop && !asked() && !r; k++) { for (int i = 0; i < LEN && !r; i += PART) if (s2_bridge_read_shm(AT + (uint32_t)i, b + i, PART, 2000) != 0) r = 1; if (r) { SAY("failed: the sensors' memory could not be read\n"); break; }
+            const uint32_t t = (uint32_t)((now_us() - t0) / 1000u); int16_t p0, p1, die; memcpy(&p0, b + (FPVOS_TX_SCP_TEMP_PA0 - AT), 2); memcpy(&p1, b + (FPVOS_TX_SCP_TEMP_PA1 - AT), 2); memcpy(&die, b + (FPVOS_TX_SCP_TEMP_DIE - AT), 2); fwrite(&t, 4, 1, f); fwrite(b, 1, LEN, f); fflush(f); printf("sensors: %.1f s: amplifiers %d and %d C, chip %.1f C, goggles' processor %d C\n", t / 1e3, p0, p1, .1 * die, board_c()); for (int i = 0; i < 40 && !stop && !asked(); i++) usleep(no_load() ? 5000 : 100000); } }
+    fclose(f); return r; }
+
 int main(int c, char **v) {
     setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IOLBF, 0); struct sigaction a; memset(&a, 0, sizeof a); a.sa_handler = on_sig; sigaction(SIGTERM, &a, NULL); sigaction(SIGINT, &a, NULL); signal(SIGHUP, SIG_IGN); signal(SIGPIPE, SIG_IGN); int r = 1; C.set = -1;
     if (c == 2 && !strcmp(v[1], "stock")) { touched = 1; r = fpvos_radio_stock(); SAY(r ? "radio: NOT back to normal, restart the goggles\n" : "radio: back to normal\n"); return r ? 3 : 0; }
     if (c == 2 && !strcmp(v[1], "audit")) r = audit();
+    else if (c == 5 && !strcmp(v[1], "sensors")) { stopfile = v[3]; r = sensors(v[2], atoi(v[4])); }
     else if (c == 3 && !strcmp(v[1], "dry")) { if (calls_open(v[2]) < 0) return 1; if (load(1) < 0 || tune(5805, 10) < 0 || tx_config(0) < 0) SAY("failed: the radio did not get ready\n"); else { C.set = 0; const int k = run(5805, 10, now_us() + (uint64_t)(10e6 * (slow() > 1 ? 2 : 1)), 1, 1); const uint32_t *h = last.h; printf("practice: %u blocks, %u lost, %u torn; %u calls, %u missed, %u late, watchdog %u and %u\n", h[SPH_SEQ], h[SPH_LOST], h[SPH_TORN], h[SPH_FIRES], h[SPH_MISSES], h[SPH_LATE], h[SPH_WDOG], h[SPH_ON] >> 8);
         const uint32_t want = no_load() ? 20u : 1100u; if (k < 0) printf("failed: the practice run broke off\n"); else if (h[SPH_FIRES] < want || h[SPH_MISSES] > h[SPH_FIRES] / 50u + 60u) printf("failed: too few calls were ready in time\n"); else { printf("practice good\n"); r = 0; } } }
     else if (c == 6) { const int mhz = atoi(v[1]), gain = atoi(v[2]); const double secs = atof(v[4]); stopfile = v[5]; const char *cf = getenv("SPARROW_CALLS"), *id = getenv("SPARROW_IDLE"); if (mhz != 5805 || gain < LEVEL_MIN || gain > LEVEL_MAX || !(secs > 0)) { SAY("failed: numbers out of range\n"); return 2; }
@@ -184,7 +202,7 @@ int main(int c, char **v) {
         else if (cf && (tx_tables() < 0 || (!testenv("SPARROW_NOCAL") && tx_cal() < 0))) SAY("failed: the transmitter's checks did not pass, so nothing was sent\n");
         else if (tune(mhz, gain) < 0) SAY("failed: the radio did not take the channel\n"); else if (cf && (tx_power() < 0 || tx_config(1) < 0)) {}
         else { SAY("sparrow-rx: receiving at %d MHz, gain %d%s\n", mhz, gain, cf ? ", sending calls at 4 dBm at most" : ", cannot transmit"); const uint64_t until = now_us() + (uint64_t)(secs * 1e6); pthread_t th; pthread_create(&th, NULL, mind, NULL); int k = -1; for (int i = 0; i < 6 && k == -1 && !stop && !C.over; i++) { if (i) { SAY("sparrow-rx: once more (%d)\n", i); usleep(200000); if (tune(mhz, gain) < 0) break; if (cf && (tx_power() < 0 || tx_config(1) < 0)) { k = -2; break; } } k = run(mhz, gain, until, cf != NULL, 0); }
-            C.over = 1; pthread_join(th, NULL); r = k == 0 || stop ? 0 : 1; if (k == -1 && !stop) SAY("failed: the radio stopped sending\n"); }
+            C.over = 1; pthread_join(th, NULL); r = (k == 0 || stop) && !C.hot ? 0 : 1; if (k == -1 && !stop) SAY("failed: the radio stopped sending\n"); }
         close(out); }
-    else { SAY("sparrow-rx MHZ GAIN PIPE SECONDS STOPFILE | audit | dry FILE | stock\n"); return 2; }
+    else { SAY("sparrow-rx MHZ GAIN PIPE SECONDS STOPFILE | audit | dry FILE | sensors FILE STOPFILE LOOKS | stock\n"); return 2; }
     if (fpvos_radio_stock() < 0) { SAY("radio: NOT back to normal, restart the goggles\n"); return 3; } SAY("radio: back to normal\n"); return r; }

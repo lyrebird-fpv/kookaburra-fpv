@@ -97,9 +97,9 @@ static void sp_stream(uint32_t ant) {
         const uint32_t a = g_sp_ant, at = rd / SPARROW_BLOCK % SPARROW_RING_BLOCKS * SPARROW_BLOCK_BYTES;
         volatile uint32_t *h = (volatile uint32_t *)(uintptr_t)(AP_BOUNCE_BASE + ping * 1024u);
         h[SPH_MAGIC] = SPARROW_MAGIC; h[SPH_SEQ] = seq; h[SPH_ANT] = a; h[SPH_LOST] = lost; h[SPH_BB] = REG32(BB_TIMER_0);
-        for (uint32_t l = 0u; l < 4u; l++) { const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)(ring + l * stride + at); uint32_t s = 0u;
-            for (uint32_t i = 0u; i < SPARROW_BLOCK; i += 175u) { const uint32_t w = p[i]; const int32_t x = (int16_t)w >> 2, y = (int16_t)(w >> 16) >> 2; s += (uint32_t)(x * x + y * y); }
-            h[SPH_PWR0 + l] = s / 4u; } /* 64 samples: the mean of I^2 + Q^2 */
+        for (uint32_t l = 0u; l < 4u; l++) { const volatile uint32_t *p = (const volatile uint32_t *)(uintptr_t)(ring + l * stride + at); uint32_t s = 0u; int32_t sx = 0, sy = 0;
+            for (uint32_t i = 0u; i < SPARROW_BLOCK; i += 175u) { const uint32_t w = p[i]; const int32_t x = (int16_t)w >> 2, y = (int16_t)(w >> 16) >> 2; s += (uint32_t)(x * x + y * y); sx += x; sy += y; }
+            h[SPH_PWR0 + l] = (s - ((uint32_t)(sx * sx) + (uint32_t)(sy * sy)) / 64u) / 4u; } /* 64 samples: the mean of I^2 + Q^2, without the constant that the receiver adds: it differs from antenna to antenna */
         const struct fpvos_sched *sc = SCHED;
         h[SPH_ON] = (sc->enable == FPVOS_SCHED_MAGIC ? 1u : 0u) | g_sp_quiet << 8; h[SPH_CONSUME] = sc->consume_seq; h[SPH_SLOTS] = sc->slot[0].state | sc->slot[1].state << 4 | (sc->slot[0].seq & 0xfffu) << 8 | (sc->slot[1].seq & 0xfffu) << 20;
         h[SPH_FIRES] = sc->fires; h[SPH_MISSES] = sc->misses; h[SPH_LATE] = sc->late; h[SPH_DONE] = sc->done; h[SPH_WDOG] = sc->wd_trips;

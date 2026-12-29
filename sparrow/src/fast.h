@@ -116,7 +116,7 @@ class FastDecoder {
   std::vector<b16> tot = std::vector<b16>(2304), msg; uint8_t packed[48][144];
   using Clock = std::chrono::steady_clock; Clock::time_point mark; void lap(int i) { const auto n = Clock::now(); st_.t[i] += std::chrono::duration<double>(n - mark).count(); mark = n; }
 public:
-  Stages st_; int lay = 1; /* pilots: 1 two antennas with one silent, 0 one antenna; as in decoder.h */ int ITER = 25; bool only = false, robust = false, hint_bpsk = false; /* only: no other modulation than the hint is tried; robust: the last burst was BPSK, as a VTX answers before it has a link: not for this decoder, and so not tried */ float gain = 1, dcr = 0, dci = 0;
+  Stages st_; int lay = 1; /* pilots: 1 two antennas with one silent, 0 one antenna; as in decoder.h */ int ITER = 25; bool skim = false /* of a burst whose first block shows no pilots the rest is not looked at: for the search */, only = false, robust = false, hint_bpsk = false; /* only: no other modulation than the hint is tried; robust: the last burst was BPSK, as a VTX answers before it has a link: not for this decoder, and so not tried */ float gain = 1, dcr = 0, dci = 0;
   explicit FastDecoder(const FastTables &f) : F(f), T(f.T), msg(f.edge.size()) {}
 
   // len samples from i0 on to cr, ci: scaled, without DC. Returns where the first one is in them (0 or 1).
@@ -225,7 +225,7 @@ public:
         }
         if (go == 2 || (!go && sc / 12 >= .6f) || (go && sc >= other)) break; other = sc; lay ^= 1; }
       score = sc / 12; if (sc / 12 < .25f) { lap(3); return 0; }
-      const int first = e[1] > e[0]; if (lay && e[first] < 3 * e[!first]) return -1;  // both combs on: two antennas send, not for this way
+      const int first = e[1] > e[0]; if (lay && e[first] < 3 * e[!first]) { lap(3); if (sc / 12 < .6f) return -1; sync = true; return 0; }  // both combs on: two antennas send, or this is another place that looks a little like the right one. No video can be read this way, but a VTX is there: it answers like that while it is being looked for
       { const double sl = std::atan2(aci, acr) / 18; std::complex<double> ph = 1, d = std::polar(1., -sl); for (int i = 0; i < KN; i++) { tr[i] = hf(ph.real()); ti[i] = hf(ph.imag()); ph *= d; } }
       for (int k = 0; k < 12; k++) equalise(2 + 12 * g + k, k, first ^ (k & 1));
       lap(3); sync = true;
@@ -240,7 +240,7 @@ public:
   template <class S> bool burst(const S &in, int64_t n, int64_t at, double carrier, int hint, ShotResult &R) {
     R = ShotResult(); robust = false; if (at < 200 || pos(in, at + ROWS * L + 200) + 64 > n) return false;
     Place P; const int f = locate(in, at, carrier, false, false, P); R.cp = P.cp; R.rms[0] = P.rms; if (f <= 0) return !f;
-    float score = 0; for (int g = 0; g < 4; g++) { BlockResult B; float sc; bool sy; const int k = block(in, P, g, hint, B, sc, sy); if (k < 0) return false; score += sc; R.sync |= sy; if (k) { if (B.ok) hint = B.bits; R.blocks.push_back(std::move(B)); } }
+    float score = 0; for (int g = 0; g < 4; g++) { BlockResult B; float sc; bool sy; const int k = block(in, P, g, hint, B, sc, sy); if (k < 0 || (skim && !g && !sy)) return false; score += sc; R.sync |= sy; if (k) { if (B.ok) hint = B.bits; R.blocks.push_back(std::move(B)); } }
     R.score = score / 4 - .15f; R.layout = lay; R.shift = P.b; R.cfo = float((P.cfo + P.b) * FS / N); R.r1 = ROWS - 1; R.sym0 = double(P.a0); return true;
   }
 

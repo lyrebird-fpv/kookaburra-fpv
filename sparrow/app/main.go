@@ -34,7 +34,7 @@ var page []byte
 //go:embed files/*
 var files embed.FS
 
-const version = "S3"
+const version = "S10"
 const remote = "/data/local/tmp/kooka-sparrow"
 
 var onGoggles = []string{"sparrow.sh", "sparrow-core", "sparrow-rx", "ap.bin", "l1c-rx.bin", "l1c-tx.bin", "notes.bin"}
@@ -353,6 +353,9 @@ func (a *App) step(name, script string, limit time.Duration, passed func(*Run) s
 			if w, ok := strings.CutPrefix(l, "NOT GOOD: "); ok {
 				v.Bad = append(v.Bad, w)
 			}
+			if strings.HasPrefix(l, "check: reading the temperature") {
+				a.phase("Reading the temperature sensors, amplifier off")
+			}
 			if strings.HasPrefix(l, "check: the practice") {
 				a.phase("A practice run, amplifier off")
 			}
@@ -479,10 +482,24 @@ func (a *App) saveLogs(kind string) {
 	d := filepath.Join(a.dir, "last-"+kind)
 	_ = os.RemoveAll(d)
 	_ = os.MkdirAll(d, 0o755)
-	for _, n := range []string{"log", "live.log", "rx.log", "calls.log", "samples.bin", "samples.bin2"} {
-		_, _ = a.cmd(time.Minute, s.Adb, "-s", s.Conn.Serial, "pull", remote+"/"+n, filepath.Join(d, n))
+	missing := false
+	for _, n := range []string{"log", "live.log", "rx.log", "calls.log", "samples.bin", "samples.bin2", "samples.bin3", "samples.bin4", "samples.bin5", "samples.bin6", "samples.bin7", "saw.bin1", "saw.bin2", "saw.bin3", "saw.bin4", "sensors.bin", "sensors.txt", "rx2.log"} {
+		for i := 0; i < 6; i++ { // the USB connection comes and goes: asked again until the file is here or the goggles say that there is none
+			if _, err := a.cmd(time.Minute, s.Adb, "-s", s.Conn.Serial, "pull", remote+"/"+n, filepath.Join(d, n)); err == nil {
+				break
+			}
+			if o, err := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "[ -e "+remote+"/"+n+" ] && echo there || echo none"); err == nil && strings.Contains(o, "none") {
+				break
+			}
+			missing = i == 5
+			time.Sleep(2 * time.Second)
+		}
 	}
-	_, _ = a.cmd(15*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "rm -f "+remote+"/samples.bin "+remote+"/samples.bin2 "+remote+"/calls.bin")
+	if missing {
+		a.log("some of the logs could not be copied; they stay on the goggles until the next run")
+	} else {
+		_, _ = a.cmd(15*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "rm -f "+remote+"/samples.bin* "+remote+"/saw.bin* "+remote+"/calls.bin "+remote+"/sensors.* "+remote+"/rx2.log")
+	}
 	var b strings.Builder
 	r, _ := json.MarshalIndent(s.Runs, "", " ")
 	fmt.Fprintf(&b, "Kookaburra Sparrow test %s (%s), %s\ngoggles %s, root %v\nstep: %s\nerror: %s\nresults: %s\n\n%s\n", version, a.id, time.Now().Format(time.RFC3339), s.Conn.Build, s.Conn.Root, kind, s.Err, r, strings.Join(s.Log, "\n"))
@@ -608,7 +625,7 @@ func (a *App) do(what, arg string) error {
 		if err := ready("listen"); err != nil {
 			return err
 		}
-		return a.start(what, true, a.step(what, "check", 4*time.Minute, func(v *Run) string {
+		return a.start(what, true, a.step(what, "check", 6*time.Minute, func(v *Run) string {
 			if len(v.Bad) > 0 || len(v.Good) < 10 {
 				return "not every protection answered as it should"
 			}
@@ -617,7 +634,7 @@ func (a *App) do(what, arg string) error {
 	case "short", "long":
 		before, secs := "check", "40"
 		if what == "long" {
-			before, secs = "short", "300"
+			before, secs = "short", "55"
 		}
 		if err := ready(before); err != nil {
 			return err

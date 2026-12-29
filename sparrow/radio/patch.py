@@ -12,12 +12,19 @@ def go(f, src, pairs):
 go("include/fpvos_tx_pwr.h", "include/fpvos_tx_pwr.h", [
  ("#define FPVOS_TX_MAX_CAP_HDB      62     /* +31.0 dBm */", "#define FPVOS_TX_MAX_CAP_HDB      8      /* Kookaburra: +4.0 dBm, nothing on the host's side can raise it (upstream: 62) */"),
  ("#define FPVOS_TX_DEFAULT_CAP_HDB  25", "#define FPVOS_TX_DEFAULT_CAP_HDB  8"),
+ # The sensors' program of the set that is loaded here (za530_pro/scp.img, 46816 bytes) keeps its values 4 and 64 bytes before the places that upstream reads, which are those of a larger one: found on goggles, S8. sparrow.sh lets nothing be sent with any other scp.img.
+ ("#ifdef TG_S2DSP_SCP_TEMP_PA0_ADDR\n", "#if 0 /* Kookaburra: see patch.py */\n"),
+ ("#define FPVOS_TX_SCP_TEMP_PA0     0x61000540u", "#define FPVOS_TX_SCP_TEMP_PA0     0x6100053cu"),
+ ("#define FPVOS_TX_SCP_TEMP_PA1     0x61000544u", "#define FPVOS_TX_SCP_TEMP_PA1     0x61000540u"),
+ ("#define FPVOS_TX_SCP_TEMP_DIE     0x61000714u", "#define FPVOS_TX_SCP_TEMP_DIE     0x610006d4u"),
  ("#define FPVOS_TX_DUTY_MAX_TICKS   (50u * 122880u) /* 6,144,000 ticks */", "#define FPVOS_TX_DUTY_MAX_TICKS   (17u * 122880u) /* Kookaburra: 17 % (upstream: 50 %); one call of 1.13 ms every 7.163 ms is 15.8 % */")])
 go("include/fpvos_l1c_lite.h", "include/fpvos_l1c_lite.h", [
  ("#define FPVOS_L1C_MAX_BURST_TICKS   245760u     /* 2.000 ms @ 122.88 MHz hard bench cap */", "#define FPVOS_L1C_MAX_BURST_TICKS   140000u     /* Kookaburra: 1.14 ms (upstream: 2.000 ms) */")])
 go("include/fpvos_tx_sched.h", "include/fpvos_tx_sched.h", [
  ("#define FPVOS_SCHED_HB_MAX      200u ", "#define FPVOS_SCHED_HB_MAX      100u ")])
 go("dsp/m7/l1c/txdfe.c", "dsp/m7/l1c/txdfe.c", [
+ ('static void tx_read_scp_temps(void)\n{\n', '/* Kookaburra: does somebody still measure? The number of calls when a reading last changed, of any of the three */\nstatic uint32_t g_sparrow_seen, g_sparrow_was[3];\nstatic void sparrow_watch(uint32_t a, uint32_t b, uint32_t c)\n{\n    if (a == g_sparrow_was[0] && b == g_sparrow_was[1] && c == g_sparrow_was[2]) return;\n    g_sparrow_was[0] = a; g_sparrow_was[1] = b; g_sparrow_was[2] = c;\n    g_sparrow_seen = g_sparrow_fires;\n}\n\nstatic void tx_read_scp_temps(void)\n{\n'),
+ ('    fpvos_tx_temps_eval(pa0, pa1, die, &g_tx_temps);\n', '    sparrow_watch((uint16_t)pa0, (uint16_t)pa1, (uint16_t)die);\n    fpvos_tx_temps_eval(pa0, pa1, die, &g_tx_temps);\n'),
  ('struct l1c_rfc_cmd_shm {\n', '''/* ---- Kookaburra: further limits, in the radio core itself. None of them can be changed from outside. ----
  * SPARROW_TX 0: this image cannot transmit at all; every way to it answers "rejected".
  * SPARROW_TX 1: only the scheduler transmits (no single bursts), and once one of these has happened it stays off until the radio is loaded afresh. */
@@ -25,9 +32,10 @@ go("dsp/m7/l1c/txdfe.c", "dsp/m7/l1c/txdfe.c", [
 #error "SPARROW_TX must be 0 or 1"
 #endif
 #define SPARROW_MAX_FIRES   251000u     /* 30 minutes of calls */
+#define SPARROW_BLIND_FIRES 8376u       /* one minute without any change of the temperatures: then nobody measures them */
 #define SPARROW_PA_BITS     0xb4u       /* FEM bank 1: the transmit bits of both amplifiers, FEM#0 0x14 and FEM#1 0xa0 */
 #define SPARROW_WHY_ADDR    0x733f86f0u /* for the host to read: why, and a magic */
-enum { SPARROW_OK = 0, SPARROW_WHY_PA = 1, SPARROW_WHY_TIME = 2, SPARROW_WHY_POWER = 3, SPARROW_WHY_BUILD = 4, SPARROW_WHY_PROGRAM = 5 };
+enum { SPARROW_OK = 0, SPARROW_WHY_PA = 1, SPARROW_WHY_TIME = 2, SPARROW_WHY_POWER = 3, SPARROW_WHY_BUILD = 4, SPARROW_WHY_PROGRAM = 5, SPARROW_WHY_BLIND = 6 };
 static uint32_t g_sparrow_why, g_sparrow_fires;
 static void sparrow_latch(uint32_t why)
 {
@@ -51,6 +59,8 @@ struct l1c_rfc_cmd_shm {
         sparrow_latch(SPARROW_WHY_BUILD);
     } else if (g_sparrow_fires >= SPARROW_MAX_FIRES) {
         sparrow_latch(SPARROW_WHY_TIME);
+    } else if (g_sparrow_fires - g_sparrow_seen >= SPARROW_BLIND_FIRES) {
+        sparrow_latch(SPARROW_WHY_BLIND);
     } else if (g_tx_user_cap_hdb > FPVOS_TX_MAX_CAP_HDB || g_tx_sol.eff_target_hdb > FPVOS_TX_MAX_CAP_HDB) {
         sparrow_latch(SPARROW_WHY_POWER);
     }

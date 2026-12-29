@@ -31,9 +31,9 @@ pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:
 const T=location.hash.slice(1),$=i=>document.getElementById(i);let S=null,bad=0,ck={},sent='';
 const say={looking:'',none:0};
 const STEPS=[['listen','Find or pair your VTX, and show its picture','Main radio cannot transmit','','Turn the VTX on, 1 to 2 m away, with a fan on it, and press Start. If it’s already paired with these goggles, it connects by itself. If not, wait for “Calling the VTX”, then press its bind button once, briefly. It then belongs to the G3, so to use it with the GX again you have to pair it there again. The Wi-Fi chip calls it at its low setting, as Kookaburra always does. The main radio only listens. Takes one to three minutes. Watch the goggles for a picture.'],
-['check','The protections','Amplifier off','','Asks the radio for things it has to refuse, calibrates it inside the chip, and does a 10-second practice run. The amplifier stays off. The VTX can be off. Takes about a minute.'],
+['check','The protections','Amplifier off','','Asks the radio for things it has to refuse, calibrates it inside the chip, and does a 10-second practice run. Then it reads the temperature sensors a few times. The amplifier stays off. The VTX can be off. Takes about two to three minutes.'],
 ['short','First calls through the main radio, 40 seconds','Transmits, 4 dBm at most','tx','The VTX in the same place as in step 1. Watch the goggles for a picture.'],
-['long','Five minutes','Transmits, 4 dBm at most','tx','The same for longer. Press Stop at any time. Walk around with the goggles near the end if you like, on the ground only.']];
+['long','The same for 55 seconds','Transmits, 4 dBm at most','tx','The longest run for now: the radio measures its temperatures only when it starts, so it ends the calls by itself after one minute. Press Stop at any time.']];
 const SAFE=['Props are off','A fan blows on the VTX','The goggles’ antennas are folded out, and nothing metal is against them'];
 async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Token':T},body:b&&JSON.stringify(b)});if(!r.ok)throw new Error((await r.text()).trim());return r}
 async function act(w){sent='';try{await api('/api/do',{What:w,Arg:$('vtx').value})}catch(e){sent=e.message}look()}

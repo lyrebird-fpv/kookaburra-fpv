@@ -33,14 +33,14 @@ static uint8_t *ram(uint32_t a) {
 static struct { int pa_stuck, l1c_dead, ap_dead, usb_gone, rx_off; double pa0, pa1, die; } F = { 0, 0, 0, 0, 0, 45, 46, 60 };
 static char ctl[256]; static struct { double ms; char what[24]; double v; int done; } acts[64]; static int nact; static off_t ctl_size = -1;
 static void ctl_read(void) { FILE *f = fopen(ctl, "r"); if (!f) return; fseek(f, 0, SEEK_END); const off_t n = ftell(f); if (n == ctl_size) { fclose(f); return; } ctl_size = n; rewind(f); int k = 0; double a, v; char w[24]; while (k < 64 && fscanf(f, "%lf %23s %lf", &a, w, &v) == 3) { if (k >= nact) { acts[k].ms = a < 0 ? (double)T / 122880 : a; strcpy(acts[k].what, w); acts[k].v = v; acts[k].done = 0; } k++; } nact = k; fclose(f); }
-static void temps(void) { *(int16_t *)(sram + 0x540) = (int16_t)F.pa0; *(int16_t *)(sram + 0x544) = (int16_t)F.pa1; *(int16_t *)(sram + 0x714) = (int16_t)(F.die * 10); }
+static void temps(void) { *(int16_t *)(sram + 0x53c) = (int16_t)F.pa0; *(int16_t *)(sram + 0x540) = (int16_t)F.pa1; *(int16_t *)(sram + 0x6d4) = (int16_t)(F.die * 10); }
 static void ctl_do(void) { ctl_read(); for (int i = 0; i < nact; i++) if (!acts[i].done && T >= MS(acts[i].ms)) { acts[i].done = 1; const char *w = acts[i].what; const double v = acts[i].v; fprintf(lg, "FAULT %.3f %s %g\n", (double)T / 122880, w, v);
     if (!strcmp(w, "pa_stuck")) F.pa_stuck = (int)v; else if (!strcmp(w, "l1c_dead")) F.l1c_dead = (int)v; else if (!strcmp(w, "ap_dead")) F.ap_dead = (int)v; else if (!strcmp(w, "usb_gone")) F.usb_gone = (int)v; else if (!strcmp(w, "rx_off")) F.rx_off = (int)v;
     else if (!strcmp(w, "pa0")) F.pa0 = v; else if (!strcmp(w, "pa1")) F.pa1 = v; else if (!strcmp(w, "die")) F.die = v; else if (!strcmp(w, "quit")) { fflush(lg); exit(0); }
     else if (!strcmp(w, "amt")) shm[0x5000 + FPVOS_TX_AMT_FLAGS_OFF] = (uint8_t)v;
     else fprintf(lg, "UNKNOWN %s\n", w); temps(); fflush(lg); } }
 /* ---- the amplifier, and what is on air ---- */
-static struct { int pa, chain, gate; uint64_t on, air0; uint32_t gain, addr, nsamp, dig; double rms; } A; static uint64_t n_air, n_pa; static uint32_t txq[8]; static unsigned txq_r, txq_w;
+static struct { int pa, chain, gate; uint64_t on, air0; uint32_t gain, addr, nsamp, dig; double rms, rate; } A; static uint64_t n_air, n_pa; static uint32_t txq[8]; static unsigned txq_r, txq_w;
 static void bank1(uint32_t v, uint64_t t) {
     const int f0 = (v >> 2 & 7) == 5, f1 = (v >> 5 & 7) == 5, on = f0 || f1;
     if (!on && A.pa && F.pa_stuck) return;                 /* the switch does not let go: the register keeps what is really there */
@@ -54,9 +54,9 @@ static void q_step(void) { while (Q.run) { const uint32_t w = Q.p[Q.i], op = w >
     if (op == 0x10 || Q.i == 63) { Q.run = 0; return; }
     if (op == 0x29) bank1(w >> 16 & 255, at); else if (op == 0x2a || op == 0x21) *R(0x5200c818) = w >> 16 & 255;
     else if (op >= 0x90 && op < 0x98) { const uint32_t n = (w >> 19 & 0x3f) + 2, o = w & 0xffff; if (w >> 25 & 1 || 1) for (uint32_t k = 0; k < n; k++) if (w >> 25 & 3) spi_word(*R(0x5200d800u + 4u * (o + k))); Q.next += 8 * n; }
-    else if ((w & 0xff030000u) == 0x30010000u && (w >> 20 & 1)) { A.gate = 1; A.air0 = at; A.nsamp = 0; if (txq_r != txq_w) { const uint32_t *d = (const uint32_t *)ram(txq[txq_r++ & 7]); A.nsamp = d[35] & 0x3ffffu; A.addr = 0x73100000u + d[33] * 8; A.dig = d[16] & 0x1ff; double e = 0; const int16_t *p = (const int16_t *)ram(A.addr); for (uint32_t k = 0; k < 2 * A.nsamp; k++) e += (double)p[k] * p[k]; A.rms = A.nsamp ? sqrt(e / A.nsamp) : 0;
+    else if ((w & 0xff030000u) == 0x30010000u && (w >> 20 & 1)) { A.gate = 1; A.air0 = at; A.nsamp = 0; if (txq_r != txq_w) { const uint32_t *d = (const uint32_t *)ram(txq[txq_r++ & 7]); A.nsamp = d[35] & 0x3ffffu; A.addr = 0x73100000u + d[33] * 8; A.dig = d[16] & 0x1ff; A.rate = d[12] / 536870912. * 247e6 / 16; double e = 0; const int16_t *p = (const int16_t *)ram(A.addr); for (uint32_t k = 0; k < 2 * A.nsamp; k++) e += (double)p[k] * p[k]; A.rms = A.nsamp ? sqrt(e / A.nsamp) : 0;
             const char *dump = getenv("SIM_TXDUMP"); if (dump && n_air < 80) { FILE *f = fopen(dump, n_air ? "ab" : "wb"); fwrite(p, 4, A.nsamp, f); fclose(f); } if (txq_r != txq_w) txq_r++; /* the flush behind it */ } n_air++; }
-    else if ((w & 0xff030000u) == 0x30000000u && (w >> 20 & 1)) { fprintf(lg, "AIR %.4f %.4f pa %d chain %d samples %u\n", (double)A.air0 / 122880, (double)(at - A.air0) / 122880, A.pa, A.chain, A.nsamp); A.gate = 0; }
+    else if ((w & 0xff030000u) == 0x30000000u && (w >> 20 & 1)) { fprintf(lg, "AIR %.4f %.4f pa %d chain %d samples %u rate %.0f\n", (double)A.air0 / 122880, (double)(at - A.air0) / 122880, A.pa, A.chain, A.nsamp, A.rate); A.gate = 0; }
     Q.i++; } }
 /* ---- what is received: the ring of four antennas ---- */
 static uint64_t d2_t0; static uint32_t d2_n, d2_base; static int16_t *rx; static size_t rx_n; static uint64_t rx_at;

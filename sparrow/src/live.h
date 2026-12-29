@@ -47,35 +47,19 @@ public:
 // Where is a burst in x, m samples at 22.4 MS/s from a stretch of a little more than a period? Every symbol begins with its own end: that likeness, added up over the 50 symbols. Returns the place of symbol 0, and how alike.
 inline int find(const std::vector<cf> &x, int period, float &like) {
   const int m = int(x.size()), k = m - N - CP; if (k < period + (ROWS - 1) * L) { like = 0; return -1; }
-  // Candidates advance by two and L is even. Keep only the entries we read.
-  // Still advance the rolling sums at every sample, in their original order.
-  static_assert(L % 2 == 0);
-  const size_t slots = (static_cast<size_t>(k) + 1) / 2;
-  std::vector<cf> c(slots);
-  std::vector<float> e(slots);
-  cf s = 0; float q = 0; auto add = [&](int i, float g) { const cf a = x[size_t(i)], b = x[size_t(i + N)]; s += g * a * std::conj(b); q += g * .5f * (std::norm(a) + std::norm(b)); };
+  // One place in eight is looked at: the prefix is 256 long, and locate() finds the exact one. The rolling sums go on at every sample.
+  constexpr int EVERY = 8; static_assert(L % EVERY == 0);
+  static thread_local std::vector<cf> c; static thread_local std::vector<float> e, v; c.resize(size_t(k + EVERY - 1) / EVERY); e.resize(c.size());
+  // In whole numbers: rounded sums keep a remainder of our own loud call, and what is quiet after it is then anything, even more alike than 1.
+  int64_t sr = 0, si = 0, q = 0; auto add = [&](int i, int g) { const int ar = int(x[size_t(i)].real()), ai = int(x[size_t(i)].imag()), br = int(x[size_t(i + N)].real()), bi = int(x[size_t(i + N)].imag()); sr += g * (int64_t(ar) * br + int64_t(ai) * bi); si += g * (int64_t(ai) * br - int64_t(ar) * bi); q += g * (int64_t(ar) * ar + int64_t(ai) * ai + int64_t(br) * br + int64_t(bi) * bi); };
   for (int i = 0; i < CP; i++) add(i, 1);
-  for (int i = 0; i < k; i++) {
-    if ((i & 1) == 0) {
-      c[size_t(i) / 2] = s;
-      e[size_t(i) / 2] = q;
-    }
-    add(i + CP, 1);
-    add(i, -1);
-  }
-  float best = 0;
-  int at = -1;
-  for (int i = 0; i < period; i += 2) {
-    cf a = 0;
-    float b = 0;
-    for (int j = 0; j < ROWS; j++) {
-      const size_t pos = size_t(i + j * L) / 2;
-      a += c[pos];
-      b += e[pos];
-    }
-    const float v = std::abs(a) / std::max(b, 1e-9f);
-    if (v > best) { best = v; at = i; }
-  }
+  for (int i = 0; i < k; i++) { if (i % EVERY == 0) { c[size_t(i) / EVERY] = cf(float(sr), float(si)); e[size_t(i) / EVERY] = .5f * float(q); } add(i + CP, 1); add(i, -1); }
+  // The symbols one after the other, so that the memory is read in order: this is most of the work
+  const size_t places = size_t(period + EVERY - 1) / EVERY; static thread_local std::vector<cf> A; static thread_local std::vector<float> B; A.assign(places, cf(0)); B.assign(places, 0.f); v.resize(places);
+  for (int j = 0; j < ROWS; j++) { const cf *p = &c[size_t(j * L / EVERY)]; const float *r = &e[size_t(j * L / EVERY)]; for (size_t i = 0; i < places; i++) { A[i] += p[i]; B[i] += r[i]; } }
+  float best = 0; for (size_t i = 0; i < places; i++) { v[i] = std::abs(A[i]) / std::max(B[i], 1.f); best = std::max(best, v[i]); }
+  // Of a clear signal, places some symbols beside the right one are as alike: what is quiet there takes nothing away. The right one has the most of it.
+  float most = 0; int at = -1; for (size_t i = 0; i < places; i++) if (v[i] > 0 && v[i] >= .97f * best) { const float w = std::abs(A[i]); if (w > most) { most = w; at = int(i) * EVERY; } }
   like = best;
   return at;
 }
@@ -92,7 +76,7 @@ class Receiver {
   // Following: only under fm
   std::mutex gm; std::deque<std::pair<int64_t, int64_t>> gaps;      // lost samples, the last ones
     std::atomic<int> fails{99}; std::atomic<size_t> behind{0};
-  std::mutex fm; bool locked = false; double next = 0, carrier = 0; int miss = 0; bool ever = false; int tries = 0; static constexpr int PLACES[] = {0, 501000, -501000, 1001000, -1001000};      // where the signal may lie beside the radio's own place: not known before it has been seen with this radio program
+  std::mutex fm; bool locked = false; double next = 0, carrier = 0; int miss = 0; bool ever = false; int tries = 0; static constexpr int PLACES[] = {-498000, 0, -498000, 501000, -498000, 1001000, -498000, -1001000};      // where the signal may lie beside the radio's own place: not known before it has been seen with this radio program
   std::atomic<bool> searching{false}; std::atomic<int> hint{2}; uint64_t given = 0; int64_t look_from = 0; uint64_t looked = 0; std::vector<double> known;
   // In order: the VTX sends the blocks one after the other. So each waits only for those that were in the air before it, and a lost one holds nothing up
   struct Slot { bool ok = false; Record rec; uint64_t came = 0; }; std::mutex om; std::map<uint64_t, Slot> slots; uint64_t turn = 0; int last = -1, olds = 0; uint64_t came = 0; avrx::CleanStream clean;
@@ -110,6 +94,7 @@ public:
 
   // One frame, whole: header and samples
   int ring_file() const { return ring.file; }
+  void tell_search() { std::lock_guard<std::mutex> l(tm_); if (look_n) std::printf("search: %d looks, %.0f ms each, %.0f at most (%.0f of it to find a place), likeness %.2f, pilots %.2f at best\n", look_n, double(look_us) / look_n / 1e3, double(look_most) / 1e3, double(look_find) / 1e3, look_like, look_best); look_n = 0; look_us = look_most = look_find = 0; look_like = look_best = 0; }
   // b null: kooka-rx has put the samples, and silence for the lost ones, into the ring already.
   bool frame(const uint8_t *h, const uint8_t *b) {
     auto u16 = [&](int i) { return h[i] | h[i + 1] << 8; }; const int fmt = h[6] & 15, sh = h[7], len = u16(8); const uint32_t lost = uint32_t(u16(12)) | uint32_t(u16(14)) << 16; n.level = u16(10); if ((h[6] & 0x80) && (u16(4) & 0x4000)) n.gain = (u16(4) & 0xff) - 64; if (fmt != 10 || sh) return false;
@@ -156,6 +141,7 @@ private:
   }
   void none(Burst &b) { for (int g = 0; g < 4; g++) settle(b, g, nullptr, false, 0, us()); }
   // No video in it: is it a VTX in bind mode, and which one? Ten times a second at most, one thread at a time (answer.h).
+  std::mutex tm_; int look_n = 0; uint64_t look_us = 0, look_most = 0, look_find = 0; float look_like = 0, look_best = 0;      // what the search did since it was last told
   std::mutex sm; Stages st;
   std::mutex wm; uint64_t asked = 0; uint32_t said_ = 0; std::unique_ptr<avrx::ReplyDecoder> rd;
   // 22.4 MS/s -> 20 MS/s around f Hz, as answer::cut does it from 27.
@@ -191,16 +177,17 @@ private:
     if (b.fine && b.sync && !ok) who(b); }
 
   void search(const Job &j, FastDecoder &dec) {
-    const int len = int(PER + ROWS * L + 4500); struct Free { std::atomic<bool> &s; ~Free() { s = false; } } fr{searching}; if (stale(j.base)) return; static thread_local std::vector<cf> x; const int m = len - 64;
-    Native in; if (!packed(j.base, len + 64, in)) return; x.resize(size_t(m));
+    const int len = int(PER + ROWS * L + 4500); struct Free { std::atomic<bool> &s; ~Free() { s = false; } } fr{searching}; if (stale(j.base)) return; static thread_local std::vector<cf> x; const int m = len - 64; const uint64_t t0 = us(); struct Took { Receiver &r; uint64_t t; ~Took() { const uint64_t d = us() - t; std::lock_guard<std::mutex> l(r.tm_); r.look_n++; r.look_us += d; r.look_most = std::max(r.look_most, d); } } took{*this, t0};
+    // On a copy: this can take longer than the ring lasts, and what is written over meanwhile matches nothing.
+    Native in; if (!packed(j.base, len + 64, in)) return; static thread_local std::vector<ci16> own; own.assign(in.p, in.p + len + 64); if (stale(j.base)) return; in.p = own.data(); x.resize(size_t(m));
     for (int i = 0; i < m; i++) x[size_t(i)] = cf(in.p[i].re, in.p[i].im);
-    float like; const int at = find(x, int(PER), like); if (at < 0 || like < .2f) { std::lock_guard<std::mutex> l(fm); look_from = wr - int64_t(PER); return; }
+    float like; const int at = find(x, int(PER), like); { std::lock_guard<std::mutex> l(tm_); look_find = std::max(look_find, us() - t0); look_like = std::max(look_like, like); } if (at < 0 || like < .2f) { std::lock_guard<std::mutex> l(fm); look_from = wr - int64_t(PER); return; }
     // The place is known to a symbol, the carrier to a step. The pilots say which.
-    const double c0 = [&] { std::lock_guard<std::mutex> l(fm); return ever ? carrier : double(PLACES[tries % std::size(PLACES)]) * N / 22.4e6; }(); ShotResult R, B; int bs = 0; float best = 0;
-    for (int s : {0, 1, -1}) { int p = at + s * L; if (p < 220) p += int(PER);      /* before this stretch: then the next one is in it */ if (p < 220 || (int64_t(p) + ROWS * L + 200) + 64 > len) continue; for (int k = 0; k < 13; k++) { const double c = c0 + (k & 1 ? (k + 1) / 2 : -k / 2); if (!dec.burst(in, int64_t(len) + 64, p, c, hint, R) || !R.sync) continue; int g = 0; for (auto &b : R.blocks) g += b.ok; const float v = R.score + float(g); if (v > best) { best = v; B = R; bs = s; } if (g >= 2) { k = 99; } } if (best >= 2) break; }
-    (void)bs; const int64_t now = wr; std::lock_guard<std::mutex> l(fm); if (best < .25f) { tries++; look_from = now - int64_t(PER); return; }
-    if (!ever) { ever = true; std::printf("live: the signal is %+.0f kHz from where the radio is tuned (try %d)\n", B.cfo / 1e3, tries + 1); }
-    heard = us() / 1000; carrier = B.cfo * N / 22.4e6; next = double(j.base) + B.sym0; while (next - LEAD < double(now) - PER) next += PER; miss = 0; locked = true; std::lock_guard<std::mutex> o(om); last = -1;
+    const double c0 = [&] { std::lock_guard<std::mutex> l(fm); return ever && tries % 3 != 2 ? carrier : double(PLACES[(ever ? tries / 3 : tries) % std::size(PLACES)]) * N / 22.4e6; }(); ShotResult R, B; int bs = 0; float best = 0;
+    dec.skim = true; struct Whole { bool &b; ~Whole() { b = false; } } wh{dec.skim}; for (int s : {1, 0, 2, -1, -2, 3}) {      /* a burst has more symbols than the 50 that are looked at, all with a prefix: find() may take the wrong ones of them */ int p = at + s * L; if (p < 220) p += int(PER);      /* before this stretch: then the next one is in it */ if (p < 220 || (int64_t(p) + ROWS * L + 200) + 64 > len) continue; for (int k = 0; k < 13; k++) { const double c = c0 + (k & 1 ? (k + 1) / 2 : -k / 2); if (!dec.burst(in, int64_t(len) + 64, p, c, hint, R) || !R.sync) continue; int g = 0; for (auto &b : R.blocks) g += b.ok; const float v = R.score + float(g); if (v > best) { best = v; B = R; bs = s; } if (g >= 2 || R.score > .6f) { k = 99; } } if (best > .6f) break; }
+    (void)bs; const int64_t now = wr; std::lock_guard<std::mutex> l(fm); { std::lock_guard<std::mutex> t(tm_); look_best = std::max(look_best, best); static int kept = 0; const char *f = std::getenv("KOOKA_SAW"); if (f && kept < 4 && like > .8f && best < .25f && us() - t0 < 5000000) { char n_[300]; std::snprintf(n_, sizeof n_, "%s%d", f, ++kept); if (FILE *o = std::fopen(n_, "wb")) { std::fwrite(own.data(), 4, own.size(), o); std::fclose(o); std::printf("search: a clear signal (%.2f) that matches nothing, kept as number %d; place %d, looked at %.0f kHz\n", like, kept, at, c0 * 22.4e3 / N); } } } if (best < std::max(.25f, .6f * like - .15f)) {      /* a clear signal has to match the pilots clearly, or this is a place that only looks a little like the right one */ tries++; look_from = now - int64_t(PER); return; }
+    if (!ever) { ever = true; std::printf("live: %.1f s: found, likeness %.2f\n", double(now) / 22.4e6, best); std::printf("live: the signal is %+.0f kHz from where the radio is tuned (try %d)\n", B.cfo / 1e3, tries + 1); }
+    heard = us() / 1000; carrier = B.cfo * N / 22.4e6; next = double(j.base) + B.sym0; while (next - LEAD < double(now) - PER) next += PER; tries = 0; miss = 0; locked = true; std::lock_guard<std::mutex> o(om); last = -1;
   }
 };
 
@@ -248,7 +235,7 @@ inline int run(const Tables &T, const char *pipe, int port, const char *link, in
       if (show_o && now - fct > 100000) { fct = now; const auto v = fc.screen(fcv); if (!v.empty()) { fcv = v[0]; osd.screen(v); } }
       if (link && now - wrote > 50000) { wrote = now; char t[256]; std::snprintf(t, sizeof t, "%s.new", link); if (FILE *f = std::fopen(t, "w")) { std::fprintf(f, "%llu %llu %08x %llu %d\n", (unsigned long long)R.heard.load(), (unsigned long long)R.video.load(), R.vtx.load(), (unsigned long long)R.named.load(), 0); std::fclose(f); std::rename(t, link); } }
       if (now - said > (now - t0 > 180000000 ? 10000000u : 1000000u)) { const double d = double(now - said) / 1e6; Counts &c = R.n; double i1 = i0, a1 = a0; cpu(i1, a1); const uint64_t lg = c.lags - was.lags; const bool lk = R.is_locked(); if (lk != on) { on = lk; std::printf(lk ? "live: the VTX's signal is there\n" : "live: the VTX's signal is gone\n"); }
-        std::printf("live %5.1f s: %s, level %d, %.0f bursts, blocks %.0f %%, %s, %.0f pictures a second, %llu bursts late, %llu pictures dropped, %llu samples lost, %.0f ms from radio to display, %.1f ms a burst, processor idle %.0f %%%s\n", double(now - t0) / 1e6, lk ? "locked" : "looking", c.level.load(), double(c.bursts - was.bu) / d, c.all > was.all ? 100. * double(c.ok - was.ok) / double(c.all - was.all) : 0, c.mod == 2 ? "QPSK" : c.mod == 4 ? "16QAM" : c.mod == 6 ? "64QAM" : "-", double(c.units - was.un) / d, (unsigned long long)(c.late + c.holed - was.la), (unsigned long long)(c.dropped - was.dr), (unsigned long long)(c.lost - was.lost), lg ? double(c.lag_us - was.lag) / double(lg) / 1e3 : 0, c.bursts > was.bu ? double(c.work_us - was.wu) / double(c.bursts - was.bu) / 1e3 : 0, a1 > a0 ? 100 * (i1 - i0) / (a1 - a0) : 0, heard_now(c)); { std::lock_guard<std::mutex> g(vm); if (vs.at && now - vs.at < 5000000) std::printf("vtx  %5.1f s: %.2f V, %.0f C, hears us with %.1f dB, %d errors, gain %d, %s, %s\n", double(now - t0) / 1e6, vs.volt, vs.temp, vs.snr, vs.err, vs.agc, vs.standby ? "standby" : "full power", is_armed ? "armed" : "not armed"); } stall.tick();
+        std::printf("live %5.1f s: %s, level %d, %.0f bursts, blocks %.0f %%, %s, %.0f pictures a second, %llu bursts late, %llu pictures dropped, %llu samples lost, %.0f ms from radio to display, %.1f ms a burst, processor idle %.0f %%%s\n", double(now - t0) / 1e6, lk ? "locked" : "looking", c.level.load(), double(c.bursts - was.bu) / d, c.all > was.all ? 100. * double(c.ok - was.ok) / double(c.all - was.all) : 0, c.mod == 2 ? "QPSK" : c.mod == 4 ? "16QAM" : c.mod == 6 ? "64QAM" : "-", double(c.units - was.un) / d, (unsigned long long)(c.late + c.holed - was.la), (unsigned long long)(c.dropped - was.dr), (unsigned long long)(c.lost - was.lost), lg ? double(c.lag_us - was.lag) / double(lg) / 1e3 : 0, c.bursts > was.bu ? double(c.work_us - was.wu) / double(c.bursts - was.bu) / 1e3 : 0, a1 > a0 ? 100 * (i1 - i0) / (a1 - a0) : 0, heard_now(c)); { std::lock_guard<std::mutex> g(vm); if (vs.at && now - vs.at < 5000000) std::printf("vtx  %5.1f s: %.2f V, %.0f C, hears us with %.1f dB, %d errors, gain %d, %s, %s\n", double(now - t0) / 1e6, vs.volt, vs.temp, vs.snr, vs.err, vs.agc, vs.standby ? "standby" : "full power", is_armed ? "armed" : "not armed"); } { static int nth = 0; if (++nth % 4 == 0) R.tell_search(); } stall.tick();
         if (lk && c.ok > was.ok + 300 && !use.begun) { use.begin(); use0 = now; } else if (use.begun && !used && (!lk || now - use0 > 20000000)) { used = true; if (now - use0 > 3000000) use.say(double(now - use0) / 1e6); else use.begun = used = false; }      /* while it is really at work, 20 s at most */
         if (tl.size() < 900) tl += c.ok - was.ok > (c.all - was.all) * 9 / 10 && c.ok > was.ok ? '#' : c.ok > was.ok ? '+' : lk ? '-' : '.'; i0 = i1; a0 = a1; was = {c.bursts, c.ok, c.all, c.units, c.late + c.holed, c.dropped, c.lag_us, c.lags, c.lost, c.work_us}; said = now; } }
     if (use.begun && !used && Screen::now() - use0 > 3000000) use.say(double(Screen::now() - use0) / 1e6);

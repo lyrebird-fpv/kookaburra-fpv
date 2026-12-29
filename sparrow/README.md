@@ -1,18 +1,74 @@
 # Kookaburra, Sparrow test
 
-A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fpv): the G3's main radio (Sparrow2) sends the calls to the WS VTX instead of the Wi-Fi chip, at 4 dBm at most. Independent and unofficial. For the bench only, not for flying.
+A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fpv): the G3's main radio (Sparrow2) sends the calls to the WS VTX instead of the Wi-Fi chip, at 4 dBm at most. Independent and unofficial.
 
-> **Not tried on real goggles yet.** So far it has only run on a PC, with the radio's real programs in a simulated chip. 4 dBm is worked out from the goggles' own calibration tables, not measured. A radio amplifier can be damaged by sending wrongly: the limits below make that less likely, they cannot rule it out. Do not raise them.
+> [!WARNING]
+> **For the bench only. Do not fly with this.**
+> - It has run on **one** pair of goggles with **one** VTX, for a little over two minutes of transmitting in all.
+> - 4 dBm is worked out from the goggles' own calibration tables, not measured.
+> - A radio amplifier can be damaged by sending wrongly. The limits below make that less likely, they cannot rule it out. Do not raise them.
+
+## Where it stands
+
+On 29 December 2026, with version S10, the G3 received live video from a WS VTX **with nothing but its main radio**: that radio received the picture and made the calls, and the Wi-Fi chip was not involved.
+
+## What the main radio improves
+
+Same goggles, same VTX, one after the other on the bench, minutes apart:
+
+| | Calls from the Wi-Fi chip, low setting | Calls from the main radio, 40 s | Calls from the main radio, 55 s |
+|---|---|---|---|
+| The VTX hears the goggles with (median) | 7.4 dB | **21.7 dB** | **21.8 dB** |
+| Until the VTX answers | about 5 s (1.5 s in an earlier test) | **under 1 s** | **under 1 s** |
+| Video blocks read | 97 % | 98.5 % | 95 % |
+| Pictures a second | 100 | 100 | 100, until a break after 51 s |
+| Radio to display, median | 8 ms | 10 ms | 11 ms |
+
+- **The VTX hears the goggles about 14 dB better.** The calls to the VTX were the weak side of the link: in the earlier range test the VTX heard the goggles with only 2–3 dB while the goggles still heard it with 13–15 dB. What this means for range has **not** been tested yet.
+- **One radio does it all.** It listens and calls on the same clock and through the goggles' own antennas, and the Wi-Fi chip stays off in the last two steps.
+- **The decoder is no faster by it.** The delay is about the same as before.
+
+**What went wrong:** after 51 seconds of the longer run the goggles' software stood still for about 0.15 s. The radio then ended the calls by itself, as it should, and they began again, but the picture did not come back in the 3 seconds that were left.
 
 ## Trying it
-`Kookaburra-Sparrow-Test.exe` (Windows) goes through four steps, and each opens only after the one before has passed:
 
-1. Finds your VTX, or pairs it when you press its bind button once, and shows the picture through the new radio program, which cannot transmit. The Wi-Fi chip calls the VTX as Kookaburra always does. A newly paired VTX then belongs to the G3 and has to be paired again to use it with other goggles.
+`Kookaburra-Sparrow-Test.exe` (Windows, version S10) goes through four steps, and each opens only after the one before has passed:
+
+1. Finds your VTX, or pairs it when you press its bind button once, and shows the picture through a radio program that cannot transmit. The Wi-Fi chip calls the VTX as Kookaburra always does. A newly paired VTX then belongs to the G3 and has to be paired again to use it with other goggles.
 2. The protections and a practice run, amplifier off.
 3. 40 seconds of calls through the main radio.
-4. Five minutes of the same.
+4. 55 seconds of the same.
 
-It needs a G3 on firmware 01.00.1600 with tinkerglass and its PC Display. There is no VTX ID to type in. Props off, a fan on the VTX, 1 to 2 m apart. *Stop and remove from the goggles* takes everything off again. The Kookaburra Helper is separate and is not touched.
+It needs a G3 on firmware 01.00.1600 with tinkerglass and its PC Display. There is no VTX ID to type in. Props off, a fan on the VTX, 1 to 2 m apart. *Stop and remove from the goggles* takes everything off again. The Kookaburra Helper is separate and is not touched. Everything is in the radio's memory only and gone with a restart.
+
+## What limits the transmitter
+
+In the radio core, not to be changed from outside:
+
+- 4 dBm at most, worked out from the goggles' own calibration tables
+- one call of 1.14 ms at most, and 17 % of the time at most
+- silence 0.1 s after the goggles' program last said something
+- the amplifier is checked after every call
+- the temperature limits of the original: less power from 80 °C, none from 85 °C
+- **one minute of calls at most without a new temperature reading**, and half an hour in any case
+
+The USB side measures every call and refuses one that is too strong. The goggles' side also ends the calls when the goggles' own processor reaches 80 °C or gets 15 °C warmer, and sends nothing if the radio's temperatures are not believable or its sensor program is a version it does not know. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
+
+## Timeline
+
+| 2026 | |
+|---|---|
+| 28 Dec | **S1**: first version. Ran on a PC only, with the radio's real programs in a simulated chip |
+| 29 Dec | **S2**: the search for the signal needs half the memory, from code shared by another developer |
+| | **S3**: step 1 finds or pairs the VTX by itself. On real goggles it did not find the VTX |
+| | **S4, S5**: the receiver's constant offset is taken out, and the VTX's other way of answering is understood |
+| | **S6**: a faster search that the radio cannot overtake. **First live picture through the new radio program**, about 38 s |
+| | **S7**: the search asks for the plain way of answering. The connection no longer drops at the start |
+| | **S8, S9**: the temperatures are found and read, and all protections pass on real goggles. **First transmission of the main radio**, but the VTX does not answer: the calls went out 0.5 % too fast |
+| | **S10**: the calls go out at the right speed. **First live picture with the main radio alone** |
+| Next | **S11**, being tested: after a freeze the calls go on in the rhythm that they had, so that the VTX need not look for the goggles again |
+
+What has to be tested before anybody flies with it is in the [main README](../README.md#before-flying).
 
 ## What is in here
 
@@ -21,19 +77,15 @@ It needs a G3 on firmware 01.00.1600 with tinkerglass and its PC Display. There 
 - `src`, `third_party`, `sparrow.sh`, `app`: Kookaburra's decoder at the radio's own 22.4 MS/s, the script and the Windows app (GPL-2.0-only).
 - `radio/test/sim`: the two radio programs in emulated processors against a model of the radio's registers. It works out from the amplifier's own switches when something is on the air.
 
-## Versions
+## Thanks
 
-- **S3**: step 1 finds or pairs the VTX by itself.
-- **S2**: the search for the signal uses 1.67 MB less memory, from a patch shared by another developer. The log says whether a call was missed when the calls change from searching to connected.
-- **S1**: the first one.
-
-## What limits the transmitter
-In the radio core, not to be changed from outside: 4 dBm at most, worked out from the goggles' own calibration tables; one call of 1.14 ms at most; 17 % of the time at most; silence 0.1 s after the goggles' program last said something; the amplifier checked after every call; the temperature limits of the original (less power from 80 °C, none from 85 °C); half an hour at most. The USB side measures every call and refuses one that is too strong. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.
-
-Everything is in the radio's memory only and gone with a restart.
+- To the authors of tinkerglass-mod-fpvos, whose radio programs this is built on.
+- To another developer, not named here, who has been helping with code and ideas. The search that needs half the memory began with their code.
 
 ## Building
+
 `sh build.sh` needs gcc-arm-none-eabi, the aarch64 cross compilers and Go. The app ends up in `bin/`.
 
 ## Licence
+
 `radio/` is AGPL-3.0-or-later, see `radio/LICENSE` and `radio/NOTICE`. The rest is GPL-2.0-only, see `LICENSE`. They are separate programs; the Windows app carries both and copies them to the goggles.
