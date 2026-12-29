@@ -7,12 +7,12 @@ A test version beside [Kookaburra](https://github.com/lyrebird-fpv/kookaburra-fp
 ## Trying it
 `Kookaburra-Sparrow-Test.exe` (Windows) goes through four steps, and each opens only after the one before has passed:
 
-1. The picture through the new radio program, which cannot transmit. The Wi-Fi chip calls the VTX as Kookaburra always does.
+1. Finds your VTX, or pairs it when you press its bind button once, and shows the picture through the new radio program, which cannot transmit. The Wi-Fi chip calls the VTX as Kookaburra always does. A newly paired VTX then belongs to the G3 and has to be paired again to use it with other goggles.
 2. The protections and a practice run, amplifier off.
 3. 40 seconds of calls through the main radio.
 4. Five minutes of the same.
 
-It needs a G3 with tinkerglass and its PC Display, and a VTX that is already linked to the goggles with Kookaburra. Props off, a fan on the VTX, 1 to 2 m apart. *Stop and remove from the goggles* takes everything off again. The Kookaburra Helper is separate and is not touched.
+It needs a G3 on firmware 01.00.1600 with tinkerglass and its PC Display. There is no VTX ID to type in. Props off, a fan on the VTX, 1 to 2 m apart. *Stop and remove from the goggles* takes everything off again. The Kookaburra Helper is separate and is not touched.
 
 ## What is in here
 
@@ -20,6 +20,12 @@ It needs a G3 with tinkerglass and its PC Display, and a VTX that is already lin
 - `radio/host`: `sparrow-rx`, the goggles' side of it (AGPL-3.0-or-later), a program of its own.
 - `src`, `third_party`, `sparrow.sh`, `app`: Kookaburra's decoder at the radio's own 22.4 MS/s, the script and the Windows app (GPL-2.0-only).
 - `radio/test/sim`: the two radio programs in emulated processors against a model of the radio's registers. It works out from the amplifier's own switches when something is on the air.
+
+## Versions
+
+- **S3**: step 1 finds or pairs the VTX by itself.
+- **S2**: the search for the signal uses 1.67 MB less memory, from a patch shared by another developer. The log says whether a call was missed when the calls change from searching to connected.
+- **S1**: the first one.
 
 ## What limits the transmitter
 In the radio core, not to be changed from outside: 4 dBm at most, worked out from the goggles' own calibration tables; one call of 1.14 ms at most; 17 % of the time at most; silence 0.1 s after the goggles' program last said something; the amplifier checked after every call; the temperature limits of the original (less power from 80 °C, none from 85 °C); half an hour at most. The USB side measures every call and refuses one that is too strong. Another build of the radio core (`l1c-rx.bin`) has no way to transmit; it is the one for listening.

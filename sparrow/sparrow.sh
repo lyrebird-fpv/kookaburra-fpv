@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Runs on the goggles: the tests of Kookaburra's other way to transmit, through the goggles' main radio. Everything it uses is in the folder that it lies in; it leaves nothing running.
 #   sparrow.sh check         the radio's protections and a practice run; the amplifier stays off
-#   sparrow.sh listen ID     the picture through the new radio program, which cannot transmit; the VTX is called by the Wi-Fi chip, as Kookaburra does it otherwise, at its low setting
+#   sparrow.sh listen ID     the picture through the new radio program, which cannot transmit; the VTX is called by the Wi-Fi chip, as Kookaburra does it otherwise, at its low setting.
+#                            It looks for the VTX with this ID and for one in bind mode by turns, as KOOKABURRA in the goggles' menu does. ID "-": none is known yet. The one that it found is in the file vtx.
 #   sparrow.sh send ID SECS  the picture, and the calls through the main radio at 4 dBm at most
 # ID: of the VTX that belongs to these goggles. Every way out gives the radio back.
 trap '' HUP PIPE
 B=${0%/*}; D=$B; M=${KOOKA_MEM:-/dev}; X=$D/stop; E=$D/result; P=$D/pid; G=$D/log; I=${KOOKA_NPI:-/system/bin/iwnpi}; Z=${KOOKA_ROOT:-}; W=$Z/data/misc/wifi/wifi_board_config.ini; N=$Z/sys/class/net/wlan0
-V=${KOOKA_VENDOR:-/vendor/tinkerglass/current/mods}; BR=${KOOKA_BRIDGE:-$V/pcdisplay/bin/pcdisplay_bridge}; UP=; MADE=; RX=; LV=; BP=; SN=; LOGS="live rx calls"; export SPARROW_FW=$B; SECS=${3:-20}; [ "$1" != listen ] || SECS=45
+V=${KOOKA_VENDOR:-/vendor/tinkerglass/current/mods}; BR=${KOOKA_BRIDGE:-$V/pcdisplay/bin/pcdisplay_bridge}; UP=; MADE=; RX=; LV=; BP=; SN=; LOGS="live rx calls"; export SPARROW_FW=$B; SECS=${3:-20}; [ "$1" != listen ] || { SECS=170; SEEN=40; }
 rm -f "$E" "$G"; say() { echo "$1"; echo "$1" >>"$G"; }
 if [ -f "$P" ] && read O <"$P" && [ -n "$O" ] && grep -q "sparrow" "/proc/$O/cmdline" 2>/dev/null; then echo "failed: another test is still running"; exit 1; fi; echo $$ >"$P"
 T=; command -v timeout >/dev/null 2>&1 && T="timeout 8"
@@ -32,7 +33,7 @@ if [ "$1" = check ]; then
   "$B/sparrow-rx" dry "$D/calls.bin" >"$D/rx.log" 2>&1; R=$?; rm -f "$D/calls.bin"; cat "$D/rx.log" | tee -a "$G"; [ ! -e "$X" ] || fail "stopped"; [ $R = 0 ] || fail "$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the practice run did not finish")"
   grep -q "^radio: back to normal" "$D/rx.log" && echo ok >"$E"; say "check: all good"; exit 0; fi
 case "$1" in listen|send) ;; *) fail "check, listen or send";; esac
-case "$2" in ????????) case "$2" in *[!0-9a-f]*) fail "the VTX's ID has 8 digits";; esac;; *) fail "the VTX's ID has 8 digits";; esac; ID=$2
+case "$2" in -) [ "$1" = listen ] || fail "no VTX is known yet: do step 1 first";; ????????) case "$2" in *[!0-9a-f]*) fail "the VTX's ID has 8 digits";; esac;; *) fail "the VTX's ID has 8 digits";; esac; ID=$2
 [ -x "$BR" ] || fail "tinkerglass's PC Display is not installed"
 FREE=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo); [ "${FREE:-999999}" -gt ${KOOKA_NEED_KB:-74000} ] || fail "the goggles have only $((FREE/1000)) MB of memory free. Restart them first"
 if [ "$1" = listen ]; then [ -x "$I" ] || fail "the goggles have no iwnpi tool"; [ -z "$(pidof hostapd)$(pidof wpa_supplicant)" ] || fail "the goggles are using their Wi-Fi. Turn off the hotspot, Screen Cast or Wi-Fi on them first"; fi
@@ -55,13 +56,15 @@ KOOKA_RING=$R0 SPARROW_LINK=$M/sparrow-link SPARROW_DUMP=$D/samples.bin SPARROW_
 i=0; while kill -0 $RX 2>/dev/null && [ $i -lt 90 ] && [ ! -e "$X" ] && ! grep -q "the radio sends" "$D/live.log"; do sleep 1; i=$((i+1)); done
 if ! grep -q "the radio sends" "$D/live.log"; then [ ! -e "$X" ] || fail "stopped"; fail "$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the radio did not start")"; fi
 say "$1: the radio runs"
-if [ "$1" = listen ]; then KOOKA_LIVE=$SECS KOOKA_DIR=$D/k KOOKA_STATE=$M/sparrow-state nice -n -5 "$B/sparrow-core" wifi-live "$M/sparrow-link" $ID >"$D/calls.log" 2>&1 & SN=$!; C=calls; else C=rx; fi
-WAS=; w() { [ "$1" = listen ] && { kill -0 $SN 2>/dev/null; return; }; return 0; }
-while w "$1" && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null && [ ! -e "$X" ]; do sleep 1; L=$(grep -o "state: .*" "$D/$C.log" | tail -n 1); [ "$L" = "$WAS" ] || { [ -z "$L" ] || echo "$L"; WAS=$L; }; L=$(tail -n 1 "$D/live.log"); case "$L" in "live "*s:*) echo "$L";; esac; done
+if [ "$1" = listen ]; then [ "$ID" = - ] || echo "$ID" >"$D/vtx"; [ "$ID" != - ] || rm -f "$D/vtx"; KOOKA_LIVE=$SECS KOOKA_DIR=$D/k KOOKA_STATE=$M/sparrow-state KOOKA_VTX=$D/vtx nice -n -5 "$B/sparrow-core" wifi-live-both "$M/sparrow-link" $ID >"$D/calls.log" 2>&1 & SN=$!; C=calls; else C=rx; fi
+WAS=; ON=0; w() { [ "$1" = listen ] && { kill -0 $SN 2>/dev/null; return; }; return 0; }
+while w "$1" && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null && [ ! -e "$X" ]; do sleep 1; L=$(grep -o "state: .*" "$D/$C.log" | tail -n 1); [ "$L" = "$WAS" ] || { [ -z "$L" ] || echo "$L"; WAS=$L; }; L=$(tail -n 1 "$D/live.log"); case "$L" in "live "*s:*) echo "$L";; esac
+  [ "$1" != listen ] || [ "$WAS" != "state: connected" ] || { ON=$((ON+1)); [ $ON -lt ${KOOKA_SEEN:-$SEEN} ] || break; }; done      # seen for long enough
 ASK=; [ ! -e "$X" ] || ASK=1; if [ "$1" = listen ]; then mkdir -p "$D/k"; : >"$D/k/kooka-stop"; SNW=$SN; gone $SNW 20 || kill -KILL $SNW; SN=; rm -rf "$D/k"; fi
 tidy; for f in $LOGS; do [ ! -f "$D/$f.log" ] || { echo "-- $f"; cat "$D/$f.log"; } >>"$G"; done
 grep -vE "^live +[0-9]" "$D/live.log"; grep -E "^(failed|radio|transmitter|it was there)|^sparrow-rx: antenna|protection" "$D/rx.log"; [ "$1" != listen ] || grep -E "^failed|calls:|restart|NOT" "$D/calls.log"
 [ "$1" != listen ] || ! grep -qE "no answer|got stuck|NOT as before" "$D/calls.log" || say "restart needed"
 Y=$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }
 if [ "$1" = listen ]; then Y=$(sed -n 's/^failed: [0-9]* ms: //p;s/^failed: //p' "$D/calls.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }; fi
+if [ "$1" = listen ]; then if [ $ON = 0 ]; then [ -n "$ASK" ] || { Y="no VTX answered. Switch it off and on, or press its bind button once to pair it, and try again"; echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }; else read ID <"$D/vtx" && echo "paired: $ID"; fi; fi
 [ -z "$ASK" ] || echo stopped >>"$E"; echo ok >>"$E"; echo "$1: finished"; exit 0

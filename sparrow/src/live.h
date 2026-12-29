@@ -46,11 +46,38 @@ public:
 };
 // Where is a burst in x, m samples at 22.4 MS/s from a stretch of a little more than a period? Every symbol begins with its own end: that likeness, added up over the 50 symbols. Returns the place of symbol 0, and how alike.
 inline int find(const std::vector<cf> &x, int period, float &like) {
-  const int m = int(x.size()), k = m - N - CP; if (k < period + 49 * L) { like = 0; return -1; } std::vector<cf> c(static_cast<size_t>(k)); std::vector<float> e(static_cast<size_t>(k));
+  const int m = int(x.size()), k = m - N - CP; if (k < period + (ROWS - 1) * L) { like = 0; return -1; }
+  // Candidates advance by two and L is even. Keep only the entries we read.
+  // Still advance the rolling sums at every sample, in their original order.
+  static_assert(L % 2 == 0);
+  const size_t slots = (static_cast<size_t>(k) + 1) / 2;
+  std::vector<cf> c(slots);
+  std::vector<float> e(slots);
   cf s = 0; float q = 0; auto add = [&](int i, float g) { const cf a = x[size_t(i)], b = x[size_t(i + N)]; s += g * a * std::conj(b); q += g * .5f * (std::norm(a) + std::norm(b)); };
-  for (int i = 0; i < CP; i++) add(i, 1); for (int i = 0; i < k; i++) { c[size_t(i)] = s; e[size_t(i)] = q; add(i + CP < m - N ? i + CP : i, 1); add(i, -1); }
-  float best = 0; int at = -1; for (int i = 0; i < period; i += 2) { cf a = 0; float b = 0; for (int j = 0; j < ROWS; j++) { a += c[size_t(i + j * L)]; b += e[size_t(i + j * L)]; } const float v = std::abs(a) / std::max(b, 1e-9f); if (v > best) { best = v; at = i; } }
-  like = best; return at;
+  for (int i = 0; i < CP; i++) add(i, 1);
+  for (int i = 0; i < k; i++) {
+    if ((i & 1) == 0) {
+      c[size_t(i) / 2] = s;
+      e[size_t(i) / 2] = q;
+    }
+    add(i + CP, 1);
+    add(i, -1);
+  }
+  float best = 0;
+  int at = -1;
+  for (int i = 0; i < period; i += 2) {
+    cf a = 0;
+    float b = 0;
+    for (int j = 0; j < ROWS; j++) {
+      const size_t pos = size_t(i + j * L) / 2;
+      a += c[pos];
+      b += e[pos];
+    }
+    const float v = std::abs(a) / std::max(b, 1e-9f);
+    if (v > best) { best = v; at = i; }
+  }
+  like = best;
+  return at;
 }
 struct Counts { std::atomic<uint64_t> bursts{0}, hit{0}, ok{0}, all{0}, late{0}, holed{0}, units{0}, keys{0}, dropped{0}, lost{0}, holes{0}; std::atomic<int> mod{0}, level{0}, gain{99};      // gain: the receiver's, in dB; 99 not known
   std::atomic<int64_t> sig{0}, snr{0}; std::atomic<uint64_t> sigs{0}, snrs{0};      // sums, hundredths of a dB: how strong the VTX is at the antenna, and how far its blocks stand out from the noise
@@ -131,7 +158,19 @@ private:
   // No video in it: is it a VTX in bind mode, and which one? Ten times a second at most, one thread at a time (answer.h).
   std::mutex sm; Stages st;
   std::mutex wm; uint64_t asked = 0; uint32_t said_ = 0; std::unique_ptr<avrx::ReplyDecoder> rd;
-  void who(int64_t) {}      // a VTX in bind mode: this version only looks for the one that belongs to the goggles already
+  // 22.4 MS/s -> 20 MS/s around f Hz, as answer::cut does it from 27.
+  static std::vector<cf> cut224(const ci16 *in, int64_t size, int64_t at, int n, double f) {
+    constexpr int UP = 25, DN = 28, T = 96; static const auto H = [] { std::vector<float> h(size_t(UP * T)); auto i0 = [](double x) { double s = 1, t = 1; for (int k = 1; k < 30; k++) { t *= x * x / (4. * k * k); s += t; } return s; };
+      for (int p = 0; p < UP; p++) for (int k = 0; k < T; k++) { const double x = k - (T / 2 - 1) - double(p) / UP, y = x / (T / 2.), a = M_PI * x * UP / DN; h[size_t(p * T + k)] = float((std::abs(a) < 1e-9 ? 1 : std::sin(a) / a) * (std::abs(y) < 1 ? i0(6 * std::sqrt(1 - y * y)) / i0(6) : 0) * UP / DN); } return h; }();
+    const int64_t m = int64_t(n) * DN / UP + T + 2; std::vector<cf> x(static_cast<size_t>(m)), o(static_cast<size_t>(n)); for (int64_t i = 0; i < m; i++) { const int64_t q = at - (T / 2 - 1) + i; if (q < 0 || q >= size) continue; const double t = f / 22.4e6 * double(i), a = -2 * M_PI * (t - std::floor(t)); x[size_t(i)] = cf(in[q].re, in[q].im) * cf(float(std::cos(a)), float(std::sin(a))); }
+    for (int j = 0; j < n; j++) { const int64_t u = int64_t(j) * DN, i = u / UP; const float *c = &H[size_t(u % UP) * T]; cf r = 0; for (int k = 0; k < T; k++) r += x[size_t(i + k)] * c[k]; o[size_t(j)] = r; }
+    return o; }
+  void who(const Burst &b) {      // the carrier is where this burst has it: with this radio program that is not known beforehand
+    std::unique_lock<std::mutex> l(wm, std::try_to_lock); if (!l || us() - asked < 100000) return; asked = us(); if (us() / 1000 - video < 3000) return;
+    constexpr int BEFORE = 3982, LEN = 128200; const int64_t from = b.base + LEAD - BEFORE; for (int i = 0; i < 20 && wr.load() < from + LEN; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (from < 0 || wr.load() < from + LEN) return; const auto x = cut224(ring.at(from), LEN, 60, int(5.65 * 20000), (b.P.cfo + b.P.b) * 22.4e6 / N); if (stale(from)) return;
+    if (!rd) rd = std::make_unique<avrx::ReplyDecoder>(); const auto r = rd->decode(x.data(), nullptr, x.size(), 0); if (!r || r->goggles != 0xffffffffu || !r->vtx || r->vtx == 0xffffffffu) return;
+    if (r->vtx == said_) { vtx = r->vtx; named = us() / 1000; } said_ = r->vtx; }
   // One block is done, read or not: it goes on in its turn. The last one of a burst closes that.
   void settle(Burst &b, int g, BlockResult *B, bool sync, float evm, uint64_t came_) {
     if (B) { hint = B->bits; n.mod = B->bits; n.snr -= int64_t(100 * evm); n.snrs++; }
@@ -149,7 +188,7 @@ private:
     { std::lock_guard<std::mutex> l(fm); if (locked) { if (ok) { fails = 0; sure = b.P.cp; } else { fails++; sure = 0; }
         if (ok) { miss = 0; carrier = b.P.cfo + b.P.b; const double e = double(b.base) + double(b.P.a0) - b.want; if (std::abs(e) < 3000) next += .2 * e; }
         else if (b.fine && b.sync) miss = std::max(0, miss - 1); else if (++miss >= 24) { locked = false; look_from = wr; } } }
-    if (b.fine && b.sync && !ok) who(b.base); }
+    if (b.fine && b.sync && !ok) who(b); }
 
   void search(const Job &j, FastDecoder &dec) {
     const int len = int(PER + ROWS * L + 4500); struct Free { std::atomic<bool> &s; ~Free() { s = false; } } fr{searching}; if (stale(j.base)) return; static thread_local std::vector<cf> x; const int m = len - 64;

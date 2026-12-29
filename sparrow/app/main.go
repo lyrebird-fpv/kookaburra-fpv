@@ -34,7 +34,7 @@ var page []byte
 //go:embed files/*
 var files embed.FS
 
-const version = "S1"
+const version = "S3"
 const remote = "/data/local/tmp/kooka-sparrow"
 
 var onGoggles = []string{"sparrow.sh", "sparrow-core", "sparrow-rx", "ap.bin", "l1c-rx.bin", "l1c-tx.bin", "notes.bin"}
@@ -176,7 +176,7 @@ func (a *App) findAdb() {
 	a.set(func(s *State) { s.Adb = p })
 }
 
-const probe = `echo "b=$(getprop ro.dji.build.version)"; echo "t=$(ls -d /vendor/tinkerglass /data/tinkerglass 2>/dev/null | head -n 1)"; echo "u=$(id -u)"; [ -x /vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge ] && echo s=1; [ -d ` + remote + ` ] && echo l=1; for f in /data/tinkerglass/data/kookaburra/vtx /data/local/tmp/kooka-app/vtx; do [ -f $f ] && echo "v=$(head -c 8 $f)"; done; true`
+const probe = `echo "b=$(getprop ro.dji.build.version)"; echo "t=$(ls -d /vendor/tinkerglass /data/tinkerglass 2>/dev/null | head -n 1)"; echo "u=$(id -u)"; [ -x /vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge ] && echo s=1; [ -d ` + remote + ` ] && echo l=1; for f in /data/tinkerglass/data/kookaburra/vtx /data/local/tmp/kooka-app/vtx ` + remote + `/vtx; do [ -f $f ] && echo "v=$(head -c 8 $f)"; done; true`
 
 var vtxID = regexp.MustCompile(`^[0-9a-f]{8}$`)
 
@@ -331,7 +331,7 @@ var resultRe = regexp.MustCompile(`^RESULT: live [\d.]+ s bursts \d+ blocks (\d+
 var snrRe = regexp.MustCompile(`^signal .*SNR ([\d.]+) dB`)
 var hearsRe = regexp.MustCompile(`^the VTX +hears us with ([\d.]+) dB in the middle, ([-\d.]+) at the least`)
 var offRe = regexp.MustCompile(`^live: the signal is ([-+]?\d+ kHz)`)
-var says = map[string]string{"looking for the VTX": "Calling the VTX", "connected": "Connected to the VTX", "lost": "The VTX is gone, calling again", "listening only": "Listening"}
+var says = map[string]string{"looking for the VTX": "Calling the VTX", "connected": "Connected to the VTX", "lost": "The VTX is gone, calling again", "found, taking it over": "Found a VTX in bind mode, pairing it", "waiting for it to restart": "Paired. Waiting for the VTX to restart", "listening only": "Listening"}
 
 // One step on the goggles. script: what sparrow.sh is told.
 func (a *App) step(name, script string, limit time.Duration, passed func(*Run) string) func() error {
@@ -358,6 +358,9 @@ func (a *App) step(name, script string, limit time.Duration, passed func(*Run) s
 			}
 			if m, ok := strings.CutPrefix(l, "time            ["); ok {
 				v.Time = strings.TrimSuffix(m, "]")
+			}
+			if m, ok := strings.CutPrefix(l, "paired: "); ok && vtxID.MatchString(m) {
+				a.setVtx(m)
 			}
 			if m := resultRe.FindStringSubmatch(l); m != nil {
 				v.Blocks, _ = strconv.Atoi(m[1])
@@ -552,6 +555,12 @@ func (a *App) fetchAdb() error {
 
 const removeCmd = `D=` + remote + `; if [ -d $D ]; then i=0; while [ -e $D/pid ] && read N <$D/pid && [ -d "/proc/$N" ] && [ $i -lt 90 ]; do : >$D/stop; sleep 1; i=$((i+1)); done; [ -z "$(pidof sparrow-rx)" ] || { kill -KILL $(pidof sparrow-rx); $D/sparrow-rx stock; }; for p in $(pidof sparrow-core); do kill -KILL $p; done; rm -rf $D; rm -f /dev/sparrow-*; fi; [ -d $D ] && echo "failed: still there" || echo "all removed"`
 
+// The VTX that belongs to these goggles: remembered on the PC as well.
+func (a *App) setVtx(id string) {
+	a.set(func(s *State) { s.Vtx = id })
+	_ = os.WriteFile(filepath.Join(a.dir, "vtx-id"), []byte(id), 0o600)
+}
+
 func picture(v *Run) string {
 	if v.Blocks < 200 {
 		return "too little of the picture came through"
@@ -576,11 +585,16 @@ func (a *App) do(what, arg string) error {
 			return errors.New("do the step before this one first")
 		}
 		if what != "check" {
-			if !vtxID.MatchString(id) {
+			switch {
+			case vtxID.MatchString(id):
+				a.setVtx(id)
+			case id == "" && what == "listen":
+				id = "-" // step 1 finds it
+			case id == "":
+				return errors.New("no VTX is known yet: do step 1 again")
+			default:
 				return errors.New("the VTX's ID has 8 digits (0 to 9, a to f)")
 			}
-			a.set(func(s *State) { s.Vtx = id })
-			_ = os.WriteFile(filepath.Join(a.dir, "vtx-id"), []byte(id), 0o600)
 		}
 		return nil
 	}
@@ -589,7 +603,7 @@ func (a *App) do(what, arg string) error {
 		if err := ready(""); err != nil {
 			return err
 		}
-		return a.start(what, true, a.step(what, "listen "+id, 5*time.Minute, picture))
+		return a.start(what, true, a.step(what, "listen "+id, 7*time.Minute, picture))
 	case "check":
 		if err := ready("listen"); err != nil {
 			return err
