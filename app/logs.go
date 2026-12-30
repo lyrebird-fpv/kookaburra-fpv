@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -33,6 +34,10 @@ func (a *App) saveLogs(ask bool) error {
 		a.mu.Lock()
 		a.facts = time.Now().Format("2006-01-02 15:04:05") + "\n" + out
 		a.mu.Unlock()
+	}
+	flights := filepath.Join(a.rec, "kooka-logs")
+	if ask && s.Conn.State == "ok" {
+		a.fetchFlights(s)
 	}
 	a.mu.Lock()
 	hist, facts := strings.Join(a.hist, "\n\n"), a.facts
@@ -68,6 +73,15 @@ func (a *App) saveLogs(ask bool) error {
 	}
 	if err == nil {
 		err = put("goggles.txt", facts)
+	}
+	if err == nil {
+		all, _ := filepath.Glob(filepath.Join(flights, "*.log"))
+		slices.Sort(all)
+		for _, p := range all[max(0, len(all)-30):] {
+			if b, e := os.ReadFile(p); e == nil && err == nil {
+				err = put("flights/"+filepath.Base(p), string(b))
+			}
+		}
 	}
 	if err == nil {
 		err = addClip(z, a.rec)
@@ -114,5 +128,19 @@ func (a *App) remember(kind, end string) {
 	a.hist = append(a.hist, fmt.Sprintf("=== %s, %s: %s\n%s", time.Now().Format("2006-01-02 15:04:05"), kind, end, strings.Join(a.s.Job.Log, "\n")))
 	if n := len(a.hist); n > 40 {
 		a.hist = a.hist[n-40:]
+	}
+}
+
+// One file for every time that KOOKABURRA was open, into a folder with the same name as on the goggles.
+func (a *App) fetchFlights(s State) {
+	const dir = "/data/local/tmp/kooka-logs"
+	if o, _ := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "ls "+dir+"/*.log 2>/dev/null"); !strings.Contains(o, "kooka-logs/") {
+		return
+	}
+	if os.MkdirAll(a.rec, 0o755) != nil {
+		return
+	}
+	if o, err := a.cmd(2*time.Minute, s.Adb, "-s", s.Conn.Serial, "pull", dir, a.rec); err != nil {
+		a.log("the flight logs could not be copied: " + strings.TrimSpace(o))
 	}
 }

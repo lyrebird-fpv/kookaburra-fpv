@@ -43,9 +43,9 @@
 #define FPVOS_TX_SCP_TEMP_PA1     ((uint32_t)TG_S2DSP_SCP_TEMP_PA1_ADDR)
 #define FPVOS_TX_SCP_TEMP_DIE     ((uint32_t)TG_S2DSP_SCP_TEMP_DIE_ADDR)
 #else
-#define FPVOS_TX_SCP_TEMP_PA0     0x6100053cu
-#define FPVOS_TX_SCP_TEMP_PA1     0x61000540u
-#define FPVOS_TX_SCP_TEMP_DIE     0x610006d4u
+#define FPVOS_TX_SCP_TEMP_PA0     0x733f86c0u
+#define FPVOS_TX_SCP_TEMP_PA1     0x733f86c4u
+#define FPVOS_TX_SCP_TEMP_DIE     0x733f86c8u
 #endif
 
 #define FPVOS_TX_PWR_HDR_OFF      0x0160u /* SDRH + table header bytes in pwr.bin before block 0 */
@@ -85,10 +85,10 @@
 #define FPVOS_TX_REJ_NOT_SOLVED    (1u << 7) /* TX power solver not yet run for channel */
 
 /* Hard thermal limits (PA in deg C, SoC die in 0.1 deg C) */
-#define FPVOS_TX_TEMP_PA_THROTTLE_C  80
-#define FPVOS_TX_TEMP_PA_CUTOFF_C    85
-#define FPVOS_TX_TEMP_DIE_THROTTLE_D 900 /* 90.0 C */
-#define FPVOS_TX_TEMP_DIE_CUTOFF_D   950 /* 95.0 C */
+#define FPVOS_TX_TEMP_PA_THROTTLE_C  65  /* Kookaburra (upstream: 80) */
+#define FPVOS_TX_TEMP_PA_CUTOFF_C    70  /* Kookaburra (upstream: 85) */
+#define FPVOS_TX_TEMP_DIE_THROTTLE_D 800 /* Kookaburra: 80.0 C (upstream: 90) */
+#define FPVOS_TX_TEMP_DIE_CUTOFF_D   850 /* Kookaburra: 85.0 C (upstream: 95) */
 
 /* Default conservative cap (+12.5 dBm = 25 half-dB) and absolute hardware cap (+31.0 dBm = 62) */
 #define FPVOS_TX_DEFAULT_CAP_HDB  8

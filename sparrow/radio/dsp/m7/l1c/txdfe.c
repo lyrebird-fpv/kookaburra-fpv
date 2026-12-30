@@ -47,7 +47,6 @@
 #error "SPARROW_TX must be 0 or 1"
 #endif
 #define SPARROW_MAX_FIRES   251000u     /* 30 minutes of calls */
-#define SPARROW_BLIND_FIRES 8376u       /* one minute without any change of the temperatures: then nobody measures them */
 #define SPARROW_PA_BITS     0xb4u       /* FEM bank 1: the transmit bits of both amplifiers, FEM#0 0x14 and FEM#1 0xa0 */
 #define SPARROW_WHY_ADDR    0x733f86f0u /* for the host to read: why, and a magic */
 enum { SPARROW_OK = 0, SPARROW_WHY_PA = 1, SPARROW_WHY_TIME = 2, SPARROW_WHY_POWER = 3, SPARROW_WHY_BUILD = 4, SPARROW_WHY_PROGRAM = 5, SPARROW_WHY_BLIND = 6 };
@@ -108,22 +107,37 @@ static uint8_t                     g_tx_lpf_cap;
 static uint8_t                     g_tx_lb_fem_b1;
 static uint32_t                    g_tx_lpf_mult;
 
-/* Kookaburra: does somebody still measure? The number of calls when a reading last changed, of any of the three */
-static uint32_t g_sparrow_seen, g_sparrow_was[3];
-static void sparrow_watch(uint32_t a, uint32_t b, uint32_t c)
+/* Kookaburra: the temperatures count only as long as new ones come (age, in ms), and as long as every one of the three sensors moves at all: a living one never gives the same sum of readings for a minute */
+#include "sparrow.h"
+static struct { uint32_t count, age, raw[3], same[3]; } g_heat;
+static int sparrow_stale(void)
 {
-    if (a == g_sparrow_was[0] && b == g_sparrow_was[1] && c == g_sparrow_was[2]) return;
-    g_sparrow_was[0] = a; g_sparrow_was[1] = b; g_sparrow_was[2] = c;
-    g_sparrow_seen = g_sparrow_fires;
+    return g_heat.count == 0u || g_heat.age >= SPARROW_STALE_MS || g_heat.same[0] >= SPARROW_FROZEN || g_heat.same[1] >= SPARROW_FROZEN || g_heat.same[2] >= SPARROW_FROZEN;
 }
 
 static void tx_read_scp_temps(void)
 {
+    const volatile uint32_t *h = (const volatile uint32_t *)(uintptr_t)SPARROW_HEAT;
+    const uint32_t count = h[SPT_COUNT];
+    int whole = h[SPT_CHECK] == sparrow_heat_check(h);
     int16_t pa0 = (int16_t)S2_REG16(FPVOS_TX_SCP_TEMP_PA0);
     int16_t pa1 = (int16_t)S2_REG16(FPVOS_TX_SCP_TEMP_PA1);
     int16_t die = (int16_t)S2_REG16(FPVOS_TX_SCP_TEMP_DIE);
-    sparrow_watch((uint16_t)pa0, (uint16_t)pa1, (uint16_t)die);
+    whole = whole && h[SPT_COUNT] == count && h[SPT_CHECK] == sparrow_heat_check(h);
+    if (whole && count != g_heat.count) {
+        for (uint32_t i = 0u; i < 3u; i++) {
+            const uint32_t r = h[SPT_RAW0 + i];
+            g_heat.same[i] = r == g_heat.raw[i] ? g_heat.same[i] + 1u : 0u;
+            g_heat.raw[i] = r;
+        }
+        g_heat.count = count;
+        g_heat.age = 0u;
+    }
+    if (sparrow_stale()) pa0 = pa1 = die = 0;          /* none: that is not valid, and what is not valid ends the calls */
+    else if (!whole) return;                           /* just being written: the next look will do */
     fpvos_tx_temps_eval(pa0, pa1, die, &g_tx_temps);
+    const int32_t lim = (int32_t)h[SPT_LIMIT];         /* can only lower the limit: the built-in one has been looked at already */
+    if (lim != 0 && (pa0 >= lim || pa1 >= lim)) g_tx_temps.cutoff = g_tx_temps.throttle = 1u;
     g_tx_hot = fpvos_tx_temps_hold(&g_tx_temps, g_tx_hot);
 }
 
@@ -680,6 +694,7 @@ static void tx_on_1khz_tick(volatile struct fpvos_l1c_mbox *mb,
     /* Advance 100 ms sliding-window duty-cycle guard. */
     fpvos_tx_duty_tick(&g_tx_duty);
 
+    g_heat.age++; /* ms: tx_read_scp_temps() sets it back when a new measurement is there */
     if (g_sparrow_why == SPARROW_OK) { S2_REG32(SPARROW_WHY_ADDR) = 0u; S2_REG32(SPARROW_WHY_ADDR + 4u) = 0x57525053u; }
 
     /* 10 Hz live SCP thermal monitor: auto -6 dB throttle (>=80/90 C), hard cutoff (>=85/95 C). */
@@ -799,6 +814,17 @@ static void tx_poll_oneshot(volatile struct fpvos_l1c_mbox *mb)
     fpvos_l1c_rfc_prepare_standalone(cmd->desc_words, dcnt, desc_copy);
     fpvos_l1c_rfc_patch_fem_rx(desc_copy, dcnt, (uint8_t)g_fem_rx_b1);
 
+    for (uint32_t i = 0u; i < dcnt; i++) { /* Kookaburra: and no program that would switch an amplifier on */
+        const uint32_t op = desc_copy[i] >> 24, on = desc_copy[i] >> 16 & SPARROW_PA_BITS;
+        if (op == 0x29u && ((on & 0x14u) == 0x14u || (on & 0xa0u) == 0xa0u)) {
+            sparrow_latch(SPARROW_WHY_PROGRAM);
+            cmd->status    = 0xe000002au;
+            cmd->arm_magic = 0u;
+            mb->tx_rejects++;
+            cm7_dsb();
+            return;
+        }
+    }
     int tx = (cmd->txdfe_en == 1u);
     uint32_t b_ticks = 0u;
     if (tx) {
@@ -934,15 +960,21 @@ static void tx_poll_sched(volatile struct fpvos_l1c_mbox *mb)
         sparrow_latch(SPARROW_WHY_BUILD);
     } else if (g_sparrow_fires >= SPARROW_MAX_FIRES) {
         sparrow_latch(SPARROW_WHY_TIME);
-    } else if (g_sparrow_fires - g_sparrow_seen >= SPARROW_BLIND_FIRES) {
-        sparrow_latch(SPARROW_WHY_BLIND);
     } else if (g_tx_user_cap_hdb > FPVOS_TX_MAX_CAP_HDB || g_tx_sol.eff_target_hdb > FPVOS_TX_MAX_CAP_HDB) {
         sparrow_latch(SPARROW_WHY_POWER);
     }
+    if (sparrow_stale()) sparrow_latch(SPARROW_WHY_BLIND); /* practice calls too, so that this can be tried with the amplifier off */
     if (g_sparrow_why != SPARROW_OK) {
         sc->enable = 0u;
         mb->tx_rejects++;
         tx_force_safe_off();
+        return;
+    }
+    if (!live && g_tx_temps.cutoff) { /* too hot: a practice call is left out just as a real one */
+        fpvos_sched_advance(&tx, &frac, sc->period_q8);
+        sc->next_tx   = tx;
+        sc->next_frac = frac;
+        cm7_dsb();
         return;
     }
     if (live) {

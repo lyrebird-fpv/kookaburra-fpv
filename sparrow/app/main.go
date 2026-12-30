@@ -34,9 +34,9 @@ var page []byte
 //go:embed files/*
 var files embed.FS
 
-// The steps that transmit with the main radio are closed until its temperatures can be read while it runs
-const transmits = false
-const version = "S15"
+// The steps that transmit with the main radio: open since the cut-off against heat was seen to work on real goggles (S18, three runs with the amplifier off)
+const transmits = true
+const version = "S21"
 const remote = "/data/local/tmp/kooka-sparrow"
 
 var onGoggles = []string{"sparrow.sh", "sparrow-core", "sparrow-rx", "ap.bin", "l1c-rx.bin", "l1c-tx.bin", "notes.bin"}
@@ -54,6 +54,7 @@ type Run struct {
 	OK     bool     `json:"ok"`
 	Why    string   `json:"why"`
 	Time   string   `json:"time"`
+	Secs   float64  `json:"secs"`
 	Blocks int      `json:"blocks"`
 	Of     int      `json:"of"`
 	SNR    string   `json:"snr"`
@@ -81,6 +82,8 @@ type State struct {
 	Folder   string          `json:"folder"`
 	CanFetch bool            `json:"canFetch"`
 	Removed  bool            `json:"removed"`
+	Auto     []string        `json:"auto"`
+	Round    string          `json:"round"`
 }
 type App struct {
 	mu       sync.Mutex
@@ -91,12 +94,14 @@ type App struct {
 	id       string // of these very files: a step that was passed with others does not count
 	seen     time.Time
 	ownAdb   bool
+	halt     bool // Stop was pressed: nothing further is started by itself
 	ctx      context.Context
 	cancel   context.CancelFunc
 }
 
 func isFile(p string) bool        { i, e := os.Stat(p); return e == nil && i.Mode().IsRegular() }
 func (a *App) set(f func(*State)) { a.mu.Lock(); f(&a.s); a.mu.Unlock() }
+func (a *App) halted() bool       { a.mu.Lock(); defer a.mu.Unlock(); return a.halt }
 func (a *App) phase(p string)     { a.set(func(s *State) { s.Phase = p }); a.log("- " + p) }
 func (a *App) get() (s State) {
 	a.mu.Lock()
@@ -333,6 +338,7 @@ var resultRe = regexp.MustCompile(`^RESULT: live [\d.]+ s bursts \d+ blocks (\d+
 var snrRe = regexp.MustCompile(`^signal .*SNR ([\d.]+) dB`)
 var hearsRe = regexp.MustCompile(`^the VTX +hears us with ([\d.]+) dB in the middle, ([-\d.]+) at the least`)
 var offRe = regexp.MustCompile(`^live: the signal is ([-+]?\d+ kHz)`)
+var secsRe = regexp.MustCompile(`^RESULT: live ([\d.]+) s`)
 var says = map[string]string{"looking for the VTX": "Calling the VTX", "connected": "Connected to the VTX", "lost": "The VTX is gone, calling again", "found, taking it over": "Found a VTX in bind mode, pairing it", "waiting for it to restart": "Paired. Waiting for the VTX to restart", "listening only": "Listening"}
 
 // One step on the goggles. script: what sparrow.sh is told.
@@ -355,9 +361,6 @@ func (a *App) step(name, script string, limit time.Duration, passed func(*Run) s
 			if w, ok := strings.CutPrefix(l, "NOT GOOD: "); ok {
 				v.Bad = append(v.Bad, w)
 			}
-			if strings.HasPrefix(l, "check: reading the temperature") {
-				a.phase("Reading the temperature sensors, amplifier off")
-			}
 			if strings.HasPrefix(l, "check: the practice") {
 				a.phase("A practice run, amplifier off")
 			}
@@ -366,6 +369,9 @@ func (a *App) step(name, script string, limit time.Duration, passed func(*Run) s
 			}
 			if m, ok := strings.CutPrefix(l, "paired: "); ok && vtxID.MatchString(m) {
 				a.setVtx(m)
+			}
+			if m := secsRe.FindStringSubmatch(l); m != nil {
+				v.Secs, _ = strconv.ParseFloat(m[1], 64)
 			}
 			if m := resultRe.FindStringSubmatch(l); m != nil {
 				v.Blocks, _ = strconv.Atoi(m[1])
@@ -439,6 +445,7 @@ func (a *App) start(kind string, needGoggles bool, f func() error) error {
 		return errors.New("the goggles are not connected")
 	}
 	a.s.Kind, a.s.Running, a.s.Err, a.s.Now, a.s.Phase, a.s.Log, a.s.Removed = kind, true, "", "", "", []string{}, false
+	a.halt, a.s.Round = false, ""
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	go func() {
 		a.poll.Lock()
@@ -461,12 +468,12 @@ func (a *App) start(kind string, needGoggles bool, f func() error) error {
 			err = nil
 			a.log("stopped by you")
 		}
-		if kind != "fetch" && kind != "remove" {
+		if kind != "fetch" && kind != "remove" && kind != "auto" { // that one saves each of its runs itself
 			a.saveLogs(kind)
 		}
 		a.poll.Unlock()
 		a.set(func(s *State) {
-			s.Running, s.Now = false, ""
+			s.Running, s.Now, s.Round = false, "", ""
 			if err != nil {
 				s.Err = err.Error()
 				s.Log = append(s.Log, "stopped: "+s.Err)
@@ -485,7 +492,7 @@ func (a *App) saveLogs(kind string) {
 	_ = os.RemoveAll(d)
 	_ = os.MkdirAll(d, 0o755)
 	missing := false
-	for _, n := range []string{"log", "live.log", "rx.log", "calls.log", "samples.bin", "samples.bin2", "samples.bin3", "samples.bin4", "samples.bin5", "samples.bin6", "samples.bin7", "saw.bin1", "saw.bin2", "saw.bin3", "saw.bin4", "sensors.bin", "sensors.txt", "rx2.log"} {
+	for _, n := range []string{"log", "live.log", "rx.log", "calls.log", "samples.bin", "samples.bin2", "samples.bin3", "samples.bin4", "samples.bin5", "samples.bin6", "samples.bin7", "saw.bin1", "saw.bin2", "saw.bin3", "saw.bin4", "rx2.log"} {
 		for i := 0; i < 6; i++ { // the USB connection comes and goes: asked again until the file is here or the goggles say that there is none
 			if _, err := a.cmd(time.Minute, s.Adb, "-s", s.Conn.Serial, "pull", remote+"/"+n, filepath.Join(d, n)); err == nil {
 				break
@@ -512,7 +519,7 @@ func (a *App) saveLogs(kind string) {
 	}
 	defer f.Close()
 	z := zip.NewWriter(f)
-	for _, k := range []string{"listen", "check", "short", "long"} {
+	for _, k := range []string{"listen", "check", "short", "two", "five", "ten"} {
 		l, _ := os.ReadDir(filepath.Join(a.dir, "last-"+k))
 		for _, e := range l {
 			if b, err := os.ReadFile(filepath.Join(a.dir, "last-"+k, e.Name())); err == nil {
@@ -580,7 +587,16 @@ func (a *App) setVtx(id string) {
 	_ = os.WriteFile(filepath.Join(a.dir, "vtx-id"), []byte(id), 0o600)
 }
 
-func picture(v *Run) string {
+// The runs that transmit: how long, and which step has to have passed before
+var sends = map[string]struct {
+	secs   int
+	before string
+}{"short": {40, "check"}, "two": {130, "short"}, "five": {310, "two"}, "ten": {610, "five"}}
+
+func picture(v *Run, secs int) string {
+	if v.Secs < 0.75*float64(secs) {
+		return fmt.Sprintf("the picture was there for %.0f seconds only", v.Secs)
+	}
 	if v.Blocks < 200 {
 		return "too little of the picture came through"
 	}
@@ -594,7 +610,7 @@ func (a *App) do(what, arg string) error {
 		if s.Conn.State == "ok" && !s.Conn.Root {
 			return errors.New("the goggles do not give this app the access it needs, so nothing was started")
 		}
-		if !s.Conn.Show && what != "check" {
+		if !s.Conn.Show && what != "check" && what != "auto" {
 			return errors.New("tinkerglass's PC Display is not installed on the goggles")
 		}
 		if s.RadioBad || s.Restart {
@@ -603,7 +619,7 @@ func (a *App) do(what, arg string) error {
 		if before != "" && !a.passed(before) {
 			return errors.New("do the step before this one first")
 		}
-		if what != "check" {
+		if what != "check" && what != "auto" {
 			switch {
 			case vtxID.MatchString(id):
 				a.setVtx(id)
@@ -622,36 +638,38 @@ func (a *App) do(what, arg string) error {
 		if err := ready(""); err != nil {
 			return err
 		}
-		return a.start(what, true, a.step(what, "listen "+id, 7*time.Minute, picture))
-	case "check":
+		return a.start(what, true, a.step(what, "listen "+id, 7*time.Minute, func(v *Run) string { return picture(v, 0) }))
+	case "check", "auto":
 		if err := ready(""); err != nil {
 			return err
 		}
-		return a.start(what, true, a.step(what, "check", 6*time.Minute, func(v *Run) string {
+		f := a.step("check", "check", 6*time.Minute, func(v *Run) string {
 			if len(v.Bad) > 0 || len(v.Good) < 10 {
 				return "not every protection answered as it should"
 			}
 			return ""
-		}))
-	case "short", "long":
-		before, secs := "check", "40"
-		if what == "long" {
-			before, secs = "short", "55 15:150,32:200"
+		})
+		if what == "auto" {
+			f = a.auto(f)
 		}
+		return a.start(what, true, f)
+	case "short", "two", "five", "ten":
+		how := sends[what]
 		if !transmits {
-			return errors.New("this version does not transmit with the main radio: its protection against heat does not work yet")
+			return errors.New("this version does not transmit with the main radio: its protection against heat has to work on real goggles first")
 		}
 		if !a.passed("listen") {
 			return errors.New("do step 1 first")
 		}
-		if err := ready(before); err != nil {
+		if err := ready(how.before); err != nil {
 			return err
 		}
-		return a.start(what, true, a.step(what, "send "+id+" "+secs, 9*time.Minute, picture))
+		return a.start(what, true, a.step(what, fmt.Sprintf("send %s %d", id, how.secs), time.Duration(how.secs)*time.Second+4*time.Minute, func(v *Run) string { return picture(v, how.secs) }))
 	case "stop":
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.s.Running && a.cancel != nil {
+			a.halt = true
 			adb, serial, cancel, job := a.s.Adb, a.s.Conn.Serial, a.cancel, a.ctx
 			a.s.Phase = "Stopping: the goggles give their normal radio back"
 			go func() { // the goggles are told, end by themselves and still say how it went; only if that does not work is the connection cut
@@ -727,8 +745,12 @@ func (a *App) handler(host string) http.Handler {
 		_, _ = w.Write(page)
 	})
 	m.HandleFunc("GET /api/state", guard(func(w http.ResponseWriter, r *http.Request) {
-		d := map[string]bool{"listen": a.passed("listen"), "check": a.passed("check"), "short": a.passed("short"), "long": a.passed("long")}
-		_ = json.NewEncoder(w).Encode(view{a.get(), map[string]bool{"listen": true, "check": true, "short": transmits && d["listen"] && d["check"], "long": transmits && d["listen"] && d["check"] && d["short"]}, d})
+		d, open := map[string]bool{"listen": a.passed("listen"), "check": a.passed("check")}, map[string]bool{"listen": true, "check": true}
+		for _, k := range []string{"short", "two", "five", "ten"} {
+			d[k] = a.passed(k)
+			open[k] = transmits && d["listen"] && d["check"] && d[sends[k].before]
+		}
+		_ = json.NewEncoder(w).Encode(view{a.get(), open, d})
 	}))
 	m.HandleFunc("POST /api/do", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ What, Arg string }

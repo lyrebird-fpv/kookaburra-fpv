@@ -27,15 +27,10 @@ fail() { tidy; for f in $LOGS; do [ ! -f "$D/$f.log" ] || { echo "-- $f"; cat "$
 # Nothing else may have the radio
 for p in open_ofdm_view fpvos_view kooka-rx; do [ -z "$(pidof $p)" ] || fail "another program is using the goggles' radio ($p). Leave it with BACK first, and wait half a minute"; done
 [ -z "$(pidof pcdisplay_bridge)" ] || fail "PC Display or KOOKABURRA is open on the goggles: leave it with BACK first"
-# Where the temperatures are is known for one version of the radio's sensor program only
+# Where the normal program leaves its temperatures, with which ours are compared, is known for one version of the radio's programs only
 sensors_known() { S_=$(sha256sum "$Z/vendor/modem_firmware/sparrow2/za530_pro/scp.img" 2>/dev/null); [ "${S_%% *}" = ${KOOKA_SCP:-0d657898803c000be759d0dd84d4c01bb9e3d3cfa3500a09168e4df65e20ee29} ] || fail "these goggles have another version of the radio's sensor program, so nothing is sent"; }
 if [ "$1" = check ]; then sensors_known
   say "check: the radio's protections, amplifier off"; "$B/sparrow-rx" audit >"$D/rx.log" 2>&1; R=$?; cat "$D/rx.log" | tee -a "$G"; [ ! -e "$X" ] || fail "stopped"; BAD=; [ $R = 0 ] || BAD=$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the check did not finish")
-  # Where do these goggles keep their temperatures? Read for a minute, beside what the goggles' own system says
-  if grep -q "^calibration tables" "$D/rx.log"; then say "check: reading the temperature sensors, amplifier off"; rm -f "$D/sensors.bin" "$D/sensors.txt"
-    { getprop ro.build.version.incremental; for q in $Z/vendor/modem_firmware/sparrow2/scp.img $Z/vendor/modem_firmware/sparrow2/*/scp.img; do [ -f "$q" ] && sha256sum "$q"; done; ls -l $Z/vendor/modem_firmware/sparrow2 $Z/vendor/modem_firmware/sparrow2/*/; logcat -d 2>/dev/null | grep -iE "temp|therm" | tail -n 60; } >"$D/sensors.txt" 2>/dev/null
-    ( while [ ! -e "$X" ] && [ -e "$P" ] && [ ! -e "$D/sensors.end" ]; do cat /proc/uptime; for q in $Z/sys/class/thermal/thermal_zone*; do echo "$(cat $q/type) $(cat $q/temp)"; done; for q in $Z/sys/class/hwmon/hwmon*; do for t in $q/temp*_input; do [ -f "$t" ] && echo "$(cat $q/name) ${t##*/} $(cat $t)"; done; done; sleep 4; done ) >>"$D/sensors.txt" 2>/dev/null & TZ_=$!
-    "$B/sparrow-rx" own "$X" 30 >"$D/rx2.log" 2>&1; : >"$D/sensors.end"; wait $TZ_ 2>/dev/null; rm -f "$D/sensors.end"; cat "$D/rx2.log" | tee -a "$G"; sed -n '1,40p' "$D/sensors.txt" >>"$G"; [ ! -e "$X" ] || fail "stopped"; fi
   [ -z "$BAD" ] || fail "$BAD"
   say "check: the practice run, amplifier off"; "$B/sparrow-core" sparrow-calls "$D/calls.bin" 12345678 >>"$G" 2>&1 || fail "the calls could not be made"
   "$B/sparrow-rx" dry "$D/calls.bin" >"$D/rx.log" 2>&1; R=$?; rm -f "$D/calls.bin"; cat "$D/rx.log" | tee -a "$G"; [ ! -e "$X" ] || fail "stopped"; [ $R = 0 ] || fail "$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the practice run did not finish")"
@@ -65,15 +60,16 @@ i=0; while kill -0 $RX 2>/dev/null && [ $i -lt 90 ] && [ ! -e "$X" ] && ! grep -
 if ! grep -q "the radio sends" "$D/live.log"; then [ ! -e "$X" ] || fail "stopped"; fail "$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1 | grep . || echo "the radio did not start")"; fi
 say "$1: the radio runs"
 if [ "$1" = listen ]; then [ "$ID" = - ] || echo "$ID" >"$D/vtx"; [ "$ID" != - ] || rm -f "$D/vtx"; KOOKA_LIVE=$SECS KOOKA_DIR=$D/k KOOKA_STATE=$M/sparrow-state KOOKA_VTX=$D/vtx nice -n -5 "$B/sparrow-core" wifi-live-both "$M/sparrow-link" $ID >"$D/calls.log" 2>&1 & SN=$!; C=calls; else C=rx; fi
-WAS=; ON=0; w() { [ "$1" = listen ] && { kill -0 $SN 2>/dev/null; return; }; return 0; }
+WAS=; ON=0; HOT=0; VT=; TOO=; w() { [ "$1" = listen ] && { kill -0 $SN 2>/dev/null; return; }; return 0; }
 while w "$1" && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null && [ ! -e "$X" ]; do sleep 1; L=$(grep -o "state: .*" "$D/$C.log" | tail -n 1); [ "$L" = "$WAS" ] || { [ -z "$L" ] || echo "$L"; WAS=$L; }; L=$(tail -n 1 "$D/live.log"); case "$L" in "live "*s:*) echo "$L";; esac
+  # the VTX says how warm it is once a second: twice in a row at the limit, and the calls end
+  Q=$(grep "^vtx " "$D/live.log" | tail -n 1); [ "$Q" = "$VT" ] || { VT=$Q; T_=$(echo "$Q" | sed -n 's/.* V, \([0-9][0-9]*\) C, .*/\1/p'); if [ "${T_:-0}" -ge ${KOOKA_VTX_HOT:-85} ]; then HOT=$((HOT+1)); else HOT=0; fi; }; [ $HOT -lt 2 ] || { TOO="the VTX reached $T_ C, so the calls were ended. Switch it off and let it cool down"; break; }
   [ "$1" != listen ] || [ "$WAS" != "state: connected" ] || { ON=$((ON+1)); [ $ON -lt ${KOOKA_SEEN:-$SEEN} ] || break; }; done      # seen for long enough
 ASK=; [ ! -e "$X" ] || ASK=1; if [ "$1" = listen ]; then mkdir -p "$D/k"; : >"$D/k/kooka-stop"; SNW=$SN; gone $SNW 20 || kill -KILL $SNW; SN=; rm -rf "$D/k"; fi
 tidy; for f in $LOGS; do [ ! -f "$D/$f.log" ] || { echo "-- $f"; cat "$D/$f.log"; } >>"$G"; done
 grep -vE "^live +[0-9]" "$D/live.log"; grep -E "^(failed|radio|transmitter|it was there)|^sparrow-rx: antenna|standing still|the calls go on|ended by themselves|protection" "$D/rx.log"; [ "$1" != listen ] || grep -E "^failed|calls:|restart|NOT" "$D/calls.log"
 [ "$1" != listen ] || ! grep -qE "no answer|got stuck|NOT as before" "$D/calls.log" || say "restart needed"
-Y=$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }
+Y=$(sed -n 's/^failed: //p' "$D/rx.log" | head -n 1); Y=${Y:-$TOO}; [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }
 if [ "$1" = listen ]; then Y=$(sed -n 's/^failed: [0-9]* ms: //p;s/^failed: //p' "$D/calls.log" | head -n 1); [ -z "$Y" ] || { echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }; fi
 if [ "$1" = listen ]; then if [ $ON = 0 ]; then [ -n "$ASK" ] || { Y="no VTX answered. Switch it off and on, or press its bind button once to pair it, and try again"; echo "failed: $Y" >>"$E"; echo "failed: $Y"; exit 1; }; else read ID <"$D/vtx" && echo "paired: $ID"; fi; fi
-[ "$1" != send ] || { echo "$1: the temperatures afterwards"; "$B/sparrow-rx" sensors "$D/sensors.bin" "$D/none" 2 >"$D/rx2.log" 2>&1; grep -E "^(sensors|failed|radio)" "$D/rx2.log"; }
 [ -z "$ASK" ] || echo stopped >>"$E"; echo ok >>"$E"; echo "$1: finished"; exit 0

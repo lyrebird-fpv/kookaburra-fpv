@@ -58,7 +58,7 @@ var removeSh []byte
 //go:embed files/menu-*
 var menuFiles embed.FS
 
-const version = "39"
+const version = "40"
 
 const remote = "/data/local/tmp"
 
@@ -1112,7 +1112,7 @@ func (a *App) entry(show string) func(State) error {
 	return func(s State) error {
 		a.set(func(s *State) { s.Cleaned = false })
 		a.phase("Copying the menu entry to the goggles")
-		for _, f := range [][2]string{{"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"kooka-rx", "kooka-rx"}, {"menu-start.sh", "kooka-start.sh"}, {"menu-font.bin", "kooka-font.bin"}, {"menu-notes.bin", "kooka-notes.bin"}, {"menu-row.so", "kooka-row.so"}, {"menu-wide.so", "kooka-wide.so"}, {"menu-tile.rgba", "kooka-tile.rgba"}, {"menu-mod.json", "kooka-mod.json"}, {"menu-launch.sh", "kooka-launch.sh"}, {"menu-add.sh", "kooka-add.sh"}} {
+		for _, f := range [][2]string{{"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"kooka-rx", "kooka-rx"}, {"menu-main-core", "kooka-main-core"}, {"menu-main-rx", "kooka-main-rx"}, {"menu-ap.bin", "kooka-ap.bin"}, {"menu-l1c-tx.bin", "kooka-l1c-tx.bin"}, {"menu-start.sh", "kooka-start.sh"}, {"menu-font.bin", "kooka-font.bin"}, {"menu-notes.bin", "kooka-notes.bin"}, {"menu-row.so", "kooka-row.so"}, {"menu-wide.so", "kooka-wide.so"}, {"menu-tile.rgba", "kooka-tile.rgba"}, {"menu-mod.json", "kooka-mod.json"}, {"menu-launch.sh", "kooka-launch.sh"}, {"menu-add.sh", "kooka-add.sh"}} {
 			if err := a.push(s, f[0], f[1]); err != nil {
 				return err
 			}
@@ -1237,6 +1237,7 @@ func unzipTools(b []byte, dir string) error {
 
 // Ends what is running, gives the radio back if a recording was cut off, and takes our files off the goggles.
 func (a *App) remove(s State) error {
+	a.fetchFlights(s) // removing deletes them on the goggles
 	a.phase("Stopping everything and removing the helper's files from the goggles")
 	if err := a.adb(s, time.Minute, none, "push", filepath.Join(a.dir, "remove.sh"), remote+"/kooka-remove.sh"); err != nil {
 		return err
