@@ -37,7 +37,7 @@ Same goggles, same VTX, on the bench on the same evening. The first three column
 
 ## Trying it
 
-`Kookaburra-Sparrow-Test.exe` (Windows, version S21):
+`Kookaburra-Sparrow-Test.exe` (Windows, version S21, built before the fixes of Kookaburra 44):
 
 1. Finds your VTX, or pairs it when you press its bind button once, and shows the picture through a radio program that cannot transmit. The Wi-Fi chip calls the VTX. A newly paired VTX then belongs to the G3 and has to be paired again to use it with other goggles.
 2. The protections and a practice run that also tries the overheat cut-off, all with the amplifier off.

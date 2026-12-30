@@ -25,7 +25,7 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 |---|---|
 | KOOKABURRA entry in the aircraft list | Working |
 | Receiving with the goggles' own radio | Working |
-| Keeping the VTX sending, using the goggles' **main radio** | Working from the menu entry since version 40, at 4 dBm at most. Longest connection so far about 100 seconds |
+| Keeping the VTX sending, using the goggles' **main radio** | Working from the menu entry since version 40, at 4 dBm at most. Longest connection so far about 2 minutes |
 | The same with the goggles' Wi-Fi chip | Working, and can still be chosen in the menu. Longest connection so far about 4 minutes |
 | Live 720p picture in the goggles | Working in bench tests of up to 11 minutes |
 | Stable link | Good near by. **Coming back after the VTX was out of reach is not proven:** with version 40 on the Wi-Fi chip the picture did not return, even with the VTX close again. Version 42 changes that; so far it is tested on a PC only |
@@ -36,7 +36,8 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 | Menu in the goggles (press the joystick): recording, what transmits, what is shown | Working. The VTX's own power is not in it any more: set that on the GX or through the flight controller. Changing it from here made the VTX drop out in a test |
 | Recording to the SD card | Working while armed (74 MB without a picture left out). Off by default with the main radio, to spare the processor |
 | A log of every session | New in version 40: the last 30, on the goggles and on the SD card |
-| Binding | Working over the Wi-Fi chip. Since version 43 the main radio does it too, and up to 8 VTXs are remembered: tested on a PC only |
+| Binding | Working over the Wi-Fi chip. Since version 43 the main radio does it too, and up to 8 VTXs are remembered. On real goggles two more VTXs were paired this way; finding a remembered one again among several is tested on a PC only |
+| VTXs that send another picture than the 1S V2's 1280×720 | **Not working yet.** With one 2S VTX the video arrived, but nearly no picture was shown. The likely reason is another picture size; version 44 writes the VTX's own size into the log |
 | Changing the VTX channel from the goggles | Planned |
 
 ### Measured on real goggles
@@ -90,7 +91,8 @@ Part of the shorter delay comes from version 41, which puts the picture before t
 | 28 Dec | **35**: can be kept after a restart, and removes its saved data. **36**: faster decoding, less delay, recording. **39**: back to the more reliable connection of version 32, recording while armed, no VTX power settings. First Sparrow version, on a PC only |
 | 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone. S11: gets over a short freeze. S12 and S13: the radio's temperatures were not live, so transmitting stops. S14: the chip's temperature is read live by our own program. S15: the same for the amplifiers, not tried on goggles yet |
 | 30 Dec | Sparrow S16 to S18: both amplifier sensors found, and a cut-off that acts on live readings, proven with the amplifiers off. S19: transmitting again, 40 and 45 s with a good picture. **40**: the main radio in the goggles' menu entry, without a PC, and a log of every session. **41**: less delay; the log names what writes to the storage during a freeze. **42**: warnings before the signal is gone, a change for the picture that did not come back. **43**: several VTXs, paired by the main radio |
-| Next | The picture comes back after the VTX was out of reach, on real goggles. Pairing several VTXs on real goggles. Longer runs, and the tests below |
+| 30 Dec, evening | First test of **43** on real goggles: two more VTXs paired by the main radio. One showed a picture for 2 minutes, but with more delay (23 ms in the middle, up to 106) and tearing: its signal was strong but not clean (SNR 15 dB instead of 22), its battery nearly empty, and the processor had no time left. The other, a 2S one, showed nearly no picture. **44**: the radio starts again with warm amplifiers, it is given back after a crash, the right one of several VTXs is found faster, nobody else's VTX is taken in the first minute after a loss, and the log says what picture a VTX sends. Tested on a PC only |
+| Next | Pictures from VTXs that send another size. The cause of the delay and tearing. The picture comes back after the VTX was out of reach, on real goggles. Longer runs, and the tests below |
 
 There are no dates for what comes next. Each step waits for the one before to work on real goggles.
 
@@ -104,6 +106,8 @@ There are no dates for what comes next. Each step waits for the one before to wo
 - [x] The temperatures of the goggles' radio amplifiers are read while it transmits, and it stops when they get too hot or are not read any more
 - [x] The main radio transmits from the goggles' menu entry, without a PC
 - [ ] The picture comes back by itself after the VTX was out of reach
+- [ ] Every paired VTX gives a picture, not only the 1S V2
+- [ ] No extra delay and tearing when the signal is not clean
 - [ ] The short freezes of the goggles' software (0.15 to 0.3 s) are gone, or shown to do no harm. They come together with waiting for the goggles' storage; the goggles' own flight recorder wrote the most around them
 
 **On the bench, props off**
@@ -186,11 +190,11 @@ If the normal radio does not come back afterwards, restart the goggles.
 
 ### Reporting a test
 
-Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The logs of all sessions are copied to the PC by *Logs for Claude* in the Windows helper, and lie on the SD card in `Kookaburra/logs`. With the mod, the log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). If a picture could not be shown, or the VTX sends other video headers than ours, version 44 also keeps the first seconds of that video, and *Logs for Claude* puts them into the zip: look at what the camera saw before you share it. The logs of all sessions are copied to the PC by *Logs for Claude* in the Windows helper, and lie on the SD card in `Kookaburra/logs`. With the mod, the log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
 
 ### The Windows helper
 
-`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. A built copy lies in this repository, [`Kookaburra-Helper.exe`](Kookaburra-Helper.exe), a test build of version 43. This is the only way to get the main radio in the menu entry so far: the mod still uses the Wi-Fi chip. Windows may warn about it, because it is not signed. You can also build it yourself (see Building).
+`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. A built copy lies in this repository, [`Kookaburra-Helper.exe`](Kookaburra-Helper.exe), a test build of version 44. This is the only way to get the main radio in the menu entry so far: the mod still uses the Wi-Fi chip. Windows may warn about it, because it is not signed. You can also build it yourself (see Building).
 
 ## This software transmits
 
