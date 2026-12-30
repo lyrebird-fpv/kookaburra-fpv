@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include "sample.h"
 #include "iqp.h"
 #include "notes.h"
 #include "osd.h"
@@ -79,7 +80,7 @@ class Receiver {
   std::mutex fm; bool locked = false; double next = 0, carrier = 0; int miss = 0; bool ever = false; int tries = 0; static constexpr int PLACES[] = {-498000, 0, -498000, 501000, -498000, 1001000, -498000, -1001000};      // where the signal may lie beside the radio's own place: not known before it has been seen with this radio program
   std::atomic<bool> searching{false}; std::atomic<int> hint{2}; uint64_t given = 0; int64_t look_from = 0; uint64_t looked = 0; std::vector<double> known;
   // In order: the VTX sends the blocks one after the other. So each waits only for those that were in the air before it, and a lost one holds nothing up
-  struct Slot { bool ok = false; Record rec; uint64_t came = 0; }; std::mutex om; std::map<uint64_t, Slot> slots; uint64_t turn = 0; int last = -1, olds = 0; uint64_t came = 0; avrx::CleanStream clean;
+  struct Slot { bool ok = false; Record rec; uint64_t came = 0; }; std::mutex om; std::map<uint64_t, Slot> slots; uint64_t turn = 0; int last = -1, olds = 0; uint64_t came = 0; avrx::CleanStream clean; public: Sample sample; private:
   std::function<void(const Bytes &, bool, uint64_t)> show; int threads;
 public:
   Counts n; std::function<void(const Bytes &)> note;      // what a block brings besides the video
@@ -166,7 +167,7 @@ private:
     finish(b); }
   void give(Slot &x) {      // under om
     const int d = last < 0 ? 1 : int8_t(uint8_t(x.rec.seq - last)); if (d <= 0 && d > -60 && ++olds < 24) return;       // had that one
-    olds = 0; if (d > 1) n.holes += uint64_t(d - 1); last = x.rec.seq; came = x.came; if (note && !x.rec.user.empty()) note(x.rec.user); clean.record(x.rec.seq, x.rec.data); }
+    olds = 0; if (d > 1) n.holes += uint64_t(d - 1); last = x.rec.seq; came = x.came; if (note && !x.rec.user.empty()) note(x.rec.user); sample.record(x.rec.seq, x.rec.data, avrx::SETS, sizeof avrx::SETS); clean.record(x.rec.seq, x.rec.data); }
   void finish(Burst &b) {
     n.late += b.late; n.holed += b.holed && !b.late && !b.good; if ((b.late || b.holed) && !b.good) return;
     const bool ok = b.good > 0; n.bursts++; n.all += 4; n.ok += uint64_t(b.good); n.hit += b.sync; if (b.sync || ok) heard = us() / 1000; if (ok) video = us() / 1000;
@@ -244,7 +245,7 @@ inline int run(const Tables &T, const char *pipe, int port, const char *link, in
         if (lk && c.ok > was.ok + 300 && !use.begun) { use.begin(); use0 = now; } else if (use.begun && !used && (!lk || now - use0 > 20000000)) { used = true; if (now - use0 > 3000000) use.say(double(now - use0) / 1e6); else use.begun = used = false; }      /* while it is really at work, 20 s at most */
         if (tl.size() < 3600) tl += c.ok - was.ok > (c.all - was.all) * 9 / 10 && c.ok > was.ok ? '#' : c.ok > was.ok ? '+' : lk ? '-' : '.'; i0 = i1; a0 = a1; was = {c.bursts, c.ok, c.all, c.units, c.late + c.holed, c.dropped, c.lag_us, c.lags, c.lost, c.work_us}; said = now; } }
     if (use.begun && !used && Screen::now() - use0 > 3000000) use.say(double(Screen::now() - use0) / 1e6);
-    if (in >= 0) ::close(in); std::this_thread::sleep_for(std::chrono::milliseconds(150)); Counts &c = R.n; const double sec = t0 ? double(Screen::now() - t0) / 1e6 : 0; { std::lock_guard<std::mutex> l(m); end = true; rcv = nullptr; } cv.notify_all(); sender.join(); card.stop(); arm.say();
+    if (in >= 0) ::close(in); std::this_thread::sleep_for(std::chrono::milliseconds(150)); Counts &c = R.n; const double sec = t0 ? double(Screen::now() - t0) / 1e6 : 0; { std::lock_guard<std::mutex> l(m); end = true; rcv = nullptr; } cv.notify_all(); sender.join(); card.stop(); arm.say(); R.sample.end(std::getenv("KOOKA_SAMPLE"), c.units, shown ? uint64_t(s.shown) : uint64_t(c.units));
     std::sort(lags.begin(), lags.end()); auto pc = [&](double q) { return lags.empty() ? 0. : lags[size_t(double(lags.size() - 1) * q)] / 1e3; };
     if (shown) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); s.close(); const double q = double(std::max<uint64_t>(s.shown, 1)); std::printf("the display     %llu of %llu pictures, %llu dropped, decoder %.1f ms, from sent to shown %.1f ms\n", (unsigned long long)s.shown.load(), (unsigned long long)s.sent, (unsigned long long)s.dropped.load(), double(s.decode_us) / q / 1e3, double(s.wait_us) / q / 1e3); if (noted) std::printf("messages        %llu shown while there was no picture\n", (unsigned long long)noted); }
     if (!sigv.empty() && !snrv.empty()) { std::sort(sigv.begin(), sigv.end()); std::sort(snrv.begin(), snrv.end()); std::printf("signal          %.0f dB in the middle, %.0f to %.0f; SNR %.1f dB, %.1f at the least (seconds; dB from a zero of our own, not dBm)\n", sigv[sigv.size() / 2], sigv[0], sigv.back(), snrv[snrv.size() / 2], snrv[0]); }

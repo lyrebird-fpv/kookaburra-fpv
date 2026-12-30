@@ -18,7 +18,7 @@ keep() {                                                # FILE WHAT: into kooka-
   SD=${KOOKA_SDCARD:-/mnt/media_rw/sdcard0}; if grep -q " $SD " "${KOOKA_MOUNTS:-/proc/mounts}" 2>/dev/null; then mkdir -p "$SD/Kookaburra/logs" 2>/dev/null && cp "$1" "$SD/Kookaburra/logs/$NAME" 2>/dev/null; fi; sync; }
 [ ! -f "$D/kooka-now.log" ] || keep "$D/kooka-now.log" -cut-off
 [ ! -f "$D/kooka-now.log" ] || { { echo "-- cut off: what it had said until then"; cat "$D/kooka-now.log"; } >>"$L"; rm -f "$D/kooka-now.log"; }
-for i in 2 1; do [ ! -f "$L.$i" ] || mv -f "$L.$i" "$L.$((i+1))"; done; [ ! -f "$L" ] || mv -f "$L" "$L.1"; rm -f "$D/kooka-stop"
+for i in 2 1; do [ ! -f "$L.$i" ] || mv -f "$L.$i" "$L.$((i+1))"; done; [ ! -f "$L" ] || mv -f "$L" "$L.1"; rm -f "$D/kooka-stop"; mkdir -p "$D/kooka-logs" 2>/dev/null
 # As a mod, nobody has tested the full-screen add-on on these goggles yet: once for each version. It tests itself, on memory of its own, without the radio or the panel.
 if [ -n "$KOOKA_KEEP" ] && [ "$(cat "$KEEP/wide-for" 2>/dev/null)" != "$KOOKA_PACK_ID" ]; then
   rm -f "$KEEP/wide-ok"; timeout 20 sh -c 'KOOKA_WIDE_TEST=1 LD_PRELOAD=$1 exec "$0" -h' "${KOOKA_BRIDGE:-/vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge}" "$B/wide.so" >"$D/kooka-wide-test" 2>&1

@@ -83,6 +83,13 @@ func (a *App) saveLogs(ask bool) error {
 			}
 		}
 	}
+	if b, e := os.ReadFile(filepath.Join(flights, "video.sample")); e == nil && err == nil && len(b) < 4<<20 { // the beginning of a video that the goggles could not show
+		w, e := z.Create("flights/video.sample")
+		if e == nil {
+			_, e = w.Write(b)
+		}
+		err = e
+	}
 	if err == nil {
 		err = addClip(z, a.rec)
 	}
