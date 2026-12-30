@@ -6,7 +6,7 @@ trap '' HUP PIPE
 D=${KOOKA_DIR:-/data/local/tmp}; T=${TG_ROOT:-}; V=$T/vendor/tinkerglass; C=$V/current; W=$T/data/tinkerglass; ST=/data/tinkerglass/stage-kooka; S=$T$ST; TGD=${KOOKA_TGD:-$C/bin/tgd}; ID=$1; SHOW=${2:-ro}; O=mods/kookaburra
 RES=$D/kooka-add-result; rm -f "$RES"; echo $$ >"$D/kooka-add.pid"; trap 'rm -f "$D/kooka-add.pid"' EXIT      # the USB connection may break while the menu starts again
 fail() { rm -rf "$S"; echo "failed: $1"; echo "failed: $1" >"$RES"; exit 1; }
-case "$ID" in ""|-) ID=;; new) ID=; rm -f "$D/kooka-app/vtx";; ????????) case "$ID" in *[!0-9a-f]*) fail "the VTX's ID has 8 digits";; esac;; *) fail "the VTX's ID has 8 digits";; esac
+case "$ID" in ""|-) ID=;; ????????) case "$ID" in *[!0-9a-f]*) fail "the VTX's ID has 8 digits";; esac;; *) fail "the VTX's ID has 8 digits";; esac
 [ -f "$C/index" ] && [ -x "$TGD" ] || fail "tinkerglass is not running on the goggles"
 for m in open_ofdm pcdisplay; do grep -q "^mod $m " "$C/index" || fail "$([ $m = pcdisplay ] && echo "PC Display" || echo OpenOFDM) is not among the running mods: add it on the tinkerglass page first"; done
 [ "$(getprop ro.build.version.incremental)" = 38460 ] || fail "this is only made for firmware 01.00.1600"
@@ -21,7 +21,7 @@ while read -r a p r; do case "$a" in
   file) case "$p" in $O/*|*/kookaburra.json|menu|settings) continue;; esac; mkdir -p "$S/files/${p%/*}" 2>/dev/null; [ "$p" != "${p%/*}" ] || rmdir "$S/files/$p" 2>/dev/null; cp "$C/$p" "$S/files/$p" || fail "a file of the running version could not be copied"; echo "$a $p $r" >>"$NEW";;
   preload) [ "$p" = $O/kookaburra.so ] || echo "$a $p" >>"$REST";; mod|dir) [ "$p" = kookaburra ] || echo "$a $p${r:+ $r}" >>"$REST";;
   id) ;; tinkerglass-index|version|sdk) echo "$a $p${r:+ $r}" >>"$HEAD";; *) echo "$a $p${r:+ $r}" >>"$REST";; esac; done <"$C/index"
-F=$S/files/$O; Q=$D/kooka-app; [ -n "$ID" ] || { read ID <"$Q/vtx"; } 2>/dev/null; mkdir -p "$Q" && rm -f "$Q"/* &&      # without an ID: the one that the goggles have learned stays
+F=$S/files/$O; Q=$D/kooka-app; [ -n "$ID" ] || { read ID <"$Q/vtx"; } 2>/dev/null; HAD=$(cat "$Q/vtxs" "$D/kooka-vtxs" 2>/dev/null | grep -xE "[0-9a-f]{8}" | awk '!s[$0]++' | head -n 8); rm -f "$D/kooka-vtxs"; mkdir -p "$Q" && rm -f "$Q"/* && { [ -z "$HAD" ] || echo "$HAD" >"$Q/vtxs"; } &&      # without an ID: the one that the goggles have learned stays
   mv "$D/kooka-start.sh" "$Q/kookaburra" && mv "$D/kooka-wifi.sh" "$D/kooka-core" "$D/kooka-rx" "$D/kooka-main-core" "$D/kooka-main-rx" "$Q/" && mv "$D/kooka-ap.bin" "$Q/ap.bin" && mv "$D/kooka-l1c-tx.bin" "$Q/l1c-tx.bin" && mv "$D/kooka-notes.bin" "$Q/notes.bin" && mv "$D/kooka-wide.so" "$Q/wide.so" && mv "$D/kooka-font.bin" "$Q/font.bin" && echo "$SHOW" >"$Q/show" && { [ -z "$ID" ] || echo "$ID" >"$Q/vtx"; } && chmod 755 "$Q/kookaburra" "$Q/kooka-core" "$Q/kooka-rx" "$Q/kooka-main-core" "$Q/kooka-main-rx" &&
   cp "$D/kooka-launch.sh" "$F/bin/kookaburra" && cp "$D/kooka-row.so" "$F/kookaburra.so" && cp "$D/kooka-tile.rgba" "$F/assets/tile.rgba" || fail "the helper's files are not complete"
 # The whole panel: the goggles' 2D unit has to stretch the picture. The add-on tests it itself, on memory of its own, without the radio or the panel.
@@ -38,7 +38,7 @@ one() { H=$(sha256sum "$S/files/$1"); Z=$(wc -c <"$S/files/$1"); echo "file $1 $
 one $O/kookaburra.so 0644 lib; one $O/bin/kookaburra 0755 exec; one $O/assets/tile.rgba 0644 file; one "$MF/kookaburra.json" 0644 file; one menu 0644 file; one settings 0644 file
 SUM=0; while read -r a p m l h z; do SUM=$((SUM+z)); done <"$NEW"; [ $SUM -le 11184810 ] || fail "too many mods for a try in memory ($((SUM/1024)) of 10922 KB). On the tinkerglass page choose only OpenOFDM and PC Display, then Try until restart"
 FREE=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo); [ "${FREE:-999999}" -gt 60000 ] || fail "the goggles have only $((FREE/1000)) MB of memory free. Restart them first"
-X=$(sort "$NEW" | sha256sum); X=$(echo "$X" | cut -c1-8); { cat "$HEAD"; echo "id $X"; cat "$NEW" "$REST"; echo "preload $O/kookaburra.so"; echo "mod kookaburra 0.42.0 mod"; echo "dir kookaburra"; } >"$S/index"; rm -f "$NEW" "$REST" "$HEAD"
+X=$(sort "$NEW" | sha256sum); X=$(echo "$X" | cut -c1-8); { cat "$HEAD"; echo "id $X"; cat "$NEW" "$REST"; echo "preload $O/kookaburra.so"; echo "mod kookaburra 0.43.0 mod"; echo "dir kookaburra"; } >"$S/index"; rm -f "$NEW" "$REST" "$HEAD"
 DIR=v$(sed -n 's/^version //p' "$S/index")-$X; if [ "$DIR" = "$OLD" ]; then rm -rf "$S"; echo "kookaburra: added, $SUM bytes, $DIR"; echo ok >"$RES"; exit 0; fi
 echo "loading it into memory"; R=$("$TGD" commit $ST --ram 2>&1) || fail "tinkerglass did not take it: $R"; echo "$R"; [ "$(readlink "$C")" = "$DIR" ] || fail "tinkerglass took something else: $(readlink "$C")"
 echo "the goggles' menu starts again"; : >"$W/run/switch.req"; i=0; while [ $i -lt ${KOOKA_WAIT:-120} ]; do sleep 1; i=$((i+1)); case "$(now)" in *", healthy, dir $DIR") break;; esac; [ $((i%10)) != 0 ] || echo "waiting for the goggles' menu"; done

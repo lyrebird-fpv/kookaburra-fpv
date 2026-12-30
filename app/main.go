@@ -34,7 +34,6 @@ var page []byte
 //go:embed files/kooka-core-goggles
 var gogglesBin []byte
 
-
 //go:embed files/capture.sh
 var captureSh []byte
 
@@ -58,7 +57,7 @@ var removeSh []byte
 //go:embed files/menu-*
 var menuFiles embed.FS
 
-const version = "42"
+const version = "43"
 
 const remote = "/data/local/tmp"
 
@@ -207,6 +206,7 @@ type State struct {
 	Logs     bool               `json:"logs"`
 	RadioBad bool               `json:"radioBad"` // the goggles said that their normal radio is not back
 	Wide     string             `json:"wide"`     // the picture on the whole panel: on or off, and why
+	Vtxs     []string           `json:"vtxs"`     // all that belong to the goggles, the last one first
 	VtxID    string             `json:"vtxId"`    // the one used last, kept in our folder on this PC
 	Folder   string             `json:"folder"`
 	CanFetch bool               `json:"canFetch"`
@@ -1109,15 +1109,14 @@ func (a *App) watch(id string, bind bool) func(State) error {
 }
 
 // Puts KOOKABURRA into the goggles' Select Aircraft menu, in memory only (add.sh). Sends nothing: that begins when somebody chooses it there.
-// The VTX: the one that the goggles know, else the last one that this PC knows (removing takes it off the goggles, and without one the Wi-Fi chip has to send); fresh: none, so that a new one can be paired.
-func (a *App) entry(show string, fresh bool) func(State) error {
+// The VTXs that belong to the goggles are kept on this PC too: removing takes them off the goggles.
+func (a *App) entry(show string) func(State) error {
 	return func(s State) error {
-		id := "new"
-		if !fresh {
-			a.learnID(s)
-			if id = strings.ToLower(a.get().VtxID); !vtxID.MatchString(id) {
-				id = "-"
-			}
+		a.learnID(s)
+		id, all := "-", a.get().Vtxs
+		if len(all) > 0 {
+			id = all[0]
+			_ = a.adb(s, 15*time.Second, func(string) {}, "shell", "for v in "+strings.Join(all, " ")+"; do echo $v; done >"+remote+"/kooka-vtxs")
 		}
 		a.set(func(s *State) { s.Cleaned = false })
 		a.phase("Copying the menu entry to the goggles")
@@ -1338,12 +1337,21 @@ func (a *App) radioFree() error {
 	return nil
 }
 
-// The VTX that KOOKABURRA in the goggles' menu has learned.
+// The VTXs that KOOKABURRA in the goggles' menu has learned, the last one first, before those that only this PC knows.
 func (a *App) learnID(s State) {
-	o, _ := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "cat "+remote+"/kooka-app/vtx 2>/dev/null")
-	if id := strings.TrimSpace(o); vtxID.MatchString(id) && id != strings.ToLower(a.get().VtxID) {
-		a.keepID(id)
+	o, _ := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "cat "+remote+"/kooka-app/vtx "+remote+"/kooka-app/vtxs 2>/dev/null")
+	var all []string
+	for _, v := range append(strings.Fields(o), a.get().Vtxs...) {
+		if v = strings.ToLower(v); vtxID.MatchString(v) && !slices.Contains(all, v) && len(all) < 8 {
+			all = append(all, v)
+		}
 	}
+	if len(all) == 0 || slices.Equal(all, a.get().Vtxs) {
+		return
+	}
+	a.keepID(all[0])
+	a.set(func(s *State) { s.Vtxs = all })
+	_ = os.WriteFile(filepath.Join(a.dir, "vtx-list"), []byte(strings.Join(all, "\n")+"\n"), 0o600)
 }
 
 // The VTX's ID is asked for once.
@@ -1376,14 +1384,13 @@ func (a *App) do(what, arg string) error {
 		}
 		return a.start("watch", true, a.watch(id, what == "watchbind"))
 	case "entry": // no ID: a VTX in bind mode says its own. What to show: r the readout, o the flight controller's OSD
-		arg, fresh := strings.CutPrefix(arg, "new:")
 		if arg != "ro" && arg != "r" && arg != "o" {
 			arg = "-"
 		}
 		if err := a.radioFree(); err != nil {
 			return err
 		}
-		return a.start("entry", true, a.entry(arg, fresh))
+		return a.start("entry", true, a.entry(arg))
 	case "unwatch":
 		s := a.get()
 		if s.Job.Running && s.Job.Kind == "watch" {
@@ -1601,6 +1608,12 @@ func main() {
 	}
 	if b, err := os.ReadFile(filepath.Join(a.dir, "vtx-id")); err == nil && vtxID.MatchString(strings.ToLower(strings.TrimSpace(string(b)))) {
 		a.s.VtxID = strings.TrimSpace(string(b))
+	}
+	list, _ := os.ReadFile(filepath.Join(a.dir, "vtx-list"))
+	for _, v := range append(strings.Fields(string(list)), strings.ToLower(a.s.VtxID)) {
+		if vtxID.MatchString(v) && !slices.Contains(a.s.Vtxs, v) {
+			a.s.Vtxs = append(a.s.Vtxs, v)
+		}
 	}
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:5037", 300*time.Millisecond); err == nil {
 		c.Close()

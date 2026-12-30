@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <math.h>
 #include <pthread.h>
+#include <sys/wait.h>
 #include <sched.h>
 #include <signal.h>
 #include <sys/resource.h>
@@ -55,15 +56,17 @@ static int load(int tx) {
 static int tune(int mhz, int gain) { uint32_t o[8] = {0}, n = 0, st = 1; const int r = bridge_xfer_ex(65u, LO_KHZ(mhz), (uint32_t)gain & 0xffffu, NULL, 0, o, sizeof o, &n, &st, 5000);
     SAY("radio: %u kHz, rate %u, four antennas %u, ring %u, clock %u, filters %u (%d %u %u)\n", o[2], o[3], o[4], o[5], o[6], o[7], r, o[0], o[1]); return r == 0 && st == 0 && o[3] == 2u && o[4] == 1u && o[2] == LO_KHZ(mhz) ? 0 : -1; }
 
-/* ---- the calls: made by kooka-core, two sets of 32, search and connected ---- */
-static struct { const int16_t *iq; int sets; } W;
+/* ---- the calls: made by kooka-core, sets of 32 in a file: search and connected for every VTX that is known, one for any VTX in bind mode ---- */
+#define MOST_SETS 32
+static struct { const int16_t *set[MOST_SETS]; int sets; } W;
+/* Puts a file's sets behind those that are there already. How many, or -1 */
 static int calls_open(const char *f) {
-    const int fd = open(f, O_RDONLY | O_CLOEXEC); struct stat st; const size_t want = 16u + 64u * SPARROW_TX_BYTES; if (fd < 0 || fstat(fd, &st) || (size_t)st.st_size != want) { SAY("failed: the calls are missing\n"); if (fd >= 0) close(fd); return -1; }
-    const uint32_t *h = mmap(NULL, want, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0); close(fd); if (h == MAP_FAILED || h[0] != 0x4c4c4143u || h[1] != 2u || h[2] != 32u || h[3] != SPARROW_TX_SAMPLES) { SAY("failed: the calls are not as expected\n"); return -1; }
-    W.iq = (const int16_t *)(h + 4); W.sets = 2;
-    for (int i = 0; i < 64; i++) { const int16_t *p = W.iq + (size_t)i * 2u * SPARROW_TX_SAMPLES; double e = 0; int pk = 0; for (uint32_t k = 0; k < 2u * SPARROW_TX_SAMPLES; k++) { e += (double)p[k] * p[k]; if (abs(p[k]) > pk) pk = abs(p[k]); } const double rms = sqrt(e / SPARROW_TX_SAMPLES); if ((rms > SPARROW_RMS_MAX || rms < 300 || pk > SPARROW_PEAK_MAX) && !testenv("SPARROW_TEST_LOUD"))      // (the radio looks for itself: ap_sparrow.c)
+    const int fd = open(f, O_RDONLY | O_CLOEXEC); struct stat st; const size_t one = 32u * SPARROW_TX_BYTES; if (fd < 0 || fstat(fd, &st) || (size_t)st.st_size < 16u + one || ((size_t)st.st_size - 16u) % one) { SAY("failed: the calls are missing\n"); if (fd >= 0) close(fd); return -1; }
+    const int n = (int)(((size_t)st.st_size - 16u) / one); const uint32_t *h = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0); close(fd); if (h == MAP_FAILED || h[0] != 0x4c4c4143u || h[1] != (uint32_t)n || h[2] != 32u || h[3] != SPARROW_TX_SAMPLES || W.sets + n > MOST_SETS) { SAY("failed: the calls are not as expected\n"); return -1; }
+    const int16_t *iq = (const int16_t *)(h + 4);
+    for (int i = 0; i < 32 * n; i++) { const int16_t *p = iq + (size_t)i * 2u * SPARROW_TX_SAMPLES; double e = 0; int pk = 0; for (uint32_t k = 0; k < 2u * SPARROW_TX_SAMPLES; k++) { e += (double)p[k] * p[k]; if (abs(p[k]) > pk) pk = abs(p[k]); } const double rms = sqrt(e / SPARROW_TX_SAMPLES); if ((rms > SPARROW_RMS_MAX || rms < 300 || pk > SPARROW_PEAK_MAX) && !testenv("SPARROW_TEST_LOUD"))      // (the radio looks for itself: ap_sparrow.c)
         { SAY("failed: call %d has the wrong strength (%.0f, peak %d)\n", i, rms, pk); return -1; } }
-    return 0; }
+    for (int i = 0; i < n; i++) W.set[W.sets + i] = iq + (size_t)i * 32u * 2u * SPARROW_TX_SAMPLES; __atomic_thread_fence(__ATOMIC_RELEASE); W.sets += n; return n; }
 
 /* The goggles' own processor, on the same board: its sensors go on measuring while the radio's do not. The middle one of them, or -1 */
 static int board_c(void) { const char *root = testenv("SPARROW_ROOT"); char p[300], b[32]; int t[8], n = 0; for (int i = -1; i < 8; i++) { if (i < 0) snprintf(p, sizeof p, "%s" TG_PATH_SOC_MONITOR "/start", root ? root : ""); else snprintf(p, sizeof p, "%s" TG_PATH_SOC_MONITOR "/temp%d", root ? root : "", i);
@@ -107,7 +110,7 @@ static int ring_open(const char *f) { struct stat st; const int fd = open(f, O_R
 struct frame { uint16_t m0, m1, seq; uint8_t fmt, sh; uint16_t n, peak, lost0, lost1; };
 static void ring_quiet(uint64_t n) { while (n) { const uint32_t o = (uint32_t)(G.w & (RING_N - 1u)), k = n < RING_N - o ? (uint32_t)n : RING_N - o; if (G.p) memset(G.p + 2u * o, 0, k * 4u); G.w += k; n -= k; } }
 
-static struct { _Atomic int set; /* -1 silent, 0 search, 1 connected */ _Atomic uint32_t fires, blocks, off; _Atomic int gain, board, hot; _Atomic int live, over; const char *link, *state; double idle; } C;
+static struct { _Atomic int set; /* -1 silent, 0 search, 1 connected */ _Atomic uint32_t fires, blocks, off; _Atomic int gain, board, hot, linked; _Atomic int live, over; const char *link, *state; double idle; } C;
 static struct { uint32_t h[SPARROW_HEAD_WORDS]; } last;
 struct out_pk { uint32_t head[4]; const uint8_t *data; uint32_t len; };
 static struct out_pk oq[32]; static int on_, oh; static void push(uint32_t op, uint32_t a0, uint32_t a1, const void *d, uint32_t n) { if (on_ == 32) return; struct out_pk *p = &oq[(oh + on_++) % 32]; p->head[0] = SPARROW_PK_MAGIC; p->head[1] = op; p->head[2] = a0; p->head[3] = a1; p->data = d; p->len = n; }
@@ -134,7 +137,7 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
     int gap = 0; double ice[4]; int ni = 0, ii = 0;      // SPARROW_FREEZE, for the long test: "at-second:milliseconds,...": this program stands still, as it once did by itself
     { const char *q = calls && C.live ? getenv("SPARROW_FREEZE") : NULL; while (q && *q && ni < 4) { char *e; const double a = strtod(q, &e); if (*e != ':') break; const double b = strtod(e + 1, &e); if (a < 0 || b < 1 || b > 200) break; ice[ni++] = a; ice[ni++] = b; q = *e == ',' ? e + 1 : ""; } }
     while (!r && inf > 0) {
-        if (ii < ni && C.set == 1 && (double)(now_us() - t0) > ice[ii] * 1e6) { SAY("sparrow-rx: %.1f s: standing still for %.0f ms, on purpose\n", (double)(now_us() - t0) / 1e6, ice[ii + 1]); usleep((useconds_t)(ice[ii + 1] * 1e3 * slow())); ii += 2; }
+        if (ii < ni && C.linked && (double)(now_us() - t0) > ice[ii] * 1e6) { SAY("sparrow-rx: %.1f s: standing still for %.0f ms, on purpose\n", (double)(now_us() - t0) / 1e6, ice[ii + 1]); usleep((useconds_t)(ice[ii + 1] * 1e3 * slow())); ii += 2; }
         const uint64_t t = now_us(); if (worst < t - went && went) worst = t - went; went = t; if (t - looked > 50000u) { looked = t; asked(); }
         if (!ended && (stop || (until && t > until) || C.over)) { ended = t; on_ = 0; push(SPARROW_PK_END, 0, 0, NULL, 0); }
         if (ended && (t - ended > 400000u || (end_sent && !oinf))) break; if ((double)(t - t_in) > 1.5e6 * slow()) { SAY("sparrow-rx: the radio stopped sending\n"); r = -1; break; }
@@ -161,7 +164,7 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
                 const int set = calls ? C.set : -1; if (set < 0) { if (going) { push(SPARROW_PK_STOP, 0, 0, NULL, 0); going = 0; prime = 0; } }
                 else if (going == 1 && (hd[SPH_ON] & 1u)) { going = 2; if (gap) { SAY("sparrow-rx: the calls go on %s\n", hd[SPH_ON] & 2u ? "in the rhythm that they had" : "in a new rhythm"); gap = 0; } }
                 if (set >= 0 && !quiet && !ended && on_ <= 20) { const uint32_t c = hd[SPH_CONSUME], sl = hd[SPH_SLOTS]; if (!going && !prime) { if ((sl & 15u) != 2u && (sl >> 4 & 15u) != 2u && !(hd[SPH_ON] & 1u)) { next = first = (next + 1u) & ~1u; prime = 2; } }
-                    if (prime || (going == 2 && next < c + 2u && next >= c && ((sl >> (4 * (next & 1u))) & 15u) == 0u) || (going == 2 && next < c)) { if (going == 2 && next < c) next = c; static int was_set = -1; if (set != was_set) { SAY("sparrow-rx: calls %s, from call %u on; so far missed %u, late %u\n", prime ? "begin" : "changed while they went on", next, hd[SPH_MISSES], hd[SPH_LATE]); was_set = set; } const uint8_t *q = (const uint8_t *)(W.iq + ((size_t)set * 32u + next % 32u) * 2u * SPARROW_TX_SAMPLES); for (uint32_t i = 0; i < 4; i++) push(SPARROW_PK_WRITE, next & 1u, i, q + i * SPARROW_TX_CHUNK, i == 3 ? SPARROW_TX_BYTES - 3u * SPARROW_TX_CHUNK : SPARROW_TX_CHUNK); push(SPARROW_PK_READY, next & 1u, next, NULL, 0); next++;
+                    if (prime || (going == 2 && next < c + 2u && next >= c && ((sl >> (4 * (next & 1u))) & 15u) == 0u) || (going == 2 && next < c)) { if (going == 2 && next < c) next = c; static int was_set = -1; if (set != was_set) { SAY("sparrow-rx: calls %s, from call %u on; so far missed %u, late %u\n", prime ? "begin" : "changed while they went on", next, hd[SPH_MISSES], hd[SPH_LATE]); was_set = set; } const uint8_t *q = (const uint8_t *)(W.set[set] + (size_t)(next % 32u) * 2u * SPARROW_TX_SAMPLES); for (uint32_t i = 0; i < 4; i++) push(SPARROW_PK_WRITE, next & 1u, i, q + i * SPARROW_TX_CHUNK, i == 3 ? SPARROW_TX_BYTES - 3u * SPARROW_TX_CHUNK : SPARROW_TX_CHUNK); push(SPARROW_PK_READY, next & 1u, next, NULL, 0); next++;
                         if (prime && !--prime) { push(SPARROW_PK_START, first, 0, NULL, 0); going = 1; } } }
             }
             if (r || ended) continue; x->status = 0; x->actual_length = 0; if (ioctl(fd, USBDEVFS_SUBMITURB, x) < 0) { r = -1; break; } inf++; }
@@ -173,8 +176,18 @@ static int run(int mhz, int gain, uint64_t until, int calls, int hush) {
 /* ---- who is there, and which calls it gets: as kooka-core does it for the Wi-Fi chip (npi.h) ---- */
 static void word(const char *w, const char *says) { SAY("state: %s\n", says); if (!C.state) return; char t[300]; snprintf(t, sizeof t, "%s.new", C.state); FILE *f = fopen(t, "w"); if (f) { fprintf(f, "%s\n", w); fclose(f); rename(t, C.state); } }
 static void heard(double *any, double *vid) { *any = *vid = 1e6; FILE *f = C.link ? fopen(C.link, "r") : NULL; if (!f) return; unsigned long long a = 0, v = 0; const int n = fscanf(f, "%llu %llu", &a, &v); fclose(f); const double t = (double)(now_us() / 1000u); if (n == 2) { if (a) *any = (t - (double)a) / 1e3; if (v) *vid = (t - (double)v) / 1e3; } }
+/* The VTXs that belong to these goggles, the last one first. Each has its own calls: file calls-ID.bin. A new one in bind mode says its ID (kooka-core reads it), and gets calls of its own then. */
+static struct { char id[12]; int search, link; } V[8]; static int nv, any_set = -1;
+static int vtx_add(const char *file) { const char *b = strrchr(file, '/'); b = b ? b + 1 : file; const int at = W.sets; if (nv >= 8 || calls_open(file) != 2) return -1; memset(&V[nv], 0, sizeof V[0]); if (!strncmp(b, "calls-", 6)) snprintf(V[nv].id, 9, "%s", b + 6); V[nv].search = at; V[nv].link = at + 1; nv++; return 0; }
+static uint32_t named(void) { FILE *f = C.link ? fopen(C.link, "r") : NULL; if (!f) return 0; unsigned long long a, v, t = 0; unsigned id = 0; const int n = fscanf(f, "%llu %llu %x %llu", &a, &v, &id, &t); fclose(f); return n == 4 && t && (double)(now_us() / 1000u) - (double)t < 3000 ? id : 0; }
+static void vtx_first(int k, int now) { /* this one was there last: written down only if that is new */
+    const char *d = getenv("SPARROW_KEEP"); if (!d || !V[k].id[0]) return; static char was[12]; if (!was[0]) snprintf(was, sizeof was, "%s", V[0].id); if (!strcmp(was, V[k].id) && !now) return; snprintf(was, sizeof was, "%s", V[k].id);
+    char p[300], q[310]; for (int two = 0; two < 2; two++) { snprintf(p, sizeof p, "%s/%s", d, two ? "vtxs" : "vtx"); snprintf(q, sizeof q, "%s.new", p); FILE *f = fopen(q, "w"); if (!f) return; fprintf(f, "%s\n", V[k].id); if (two) for (int i = 0; i < nv; i++) if (i != k) fprintf(f, "%s\n", V[i].id); fclose(f); rename(q, p); } }
+static int make_calls(uint32_t id, char *file, size_t n) { /* starts kooka-core for the calls of a new VTX */
+    const char *m = getenv("SPARROW_MAKE"), *d = getenv("SPARROW_FW"); if (!m || !d) return -1; snprintf(file, n, "%s/calls-new.bin", d); char w[12]; snprintf(w, sizeof w, "%08x", id); unlink(file);
+    const int c = fork(); if (!c) { for (int i = 3; i < 256; i++) close(i); (void)!nice(-10); execl(m, m, "sparrow-bind", file, w, (char *)NULL); _exit(127); } return c; }
 static void dump(const char *f) { if (!G.p || !f) return; const uint64_t w = __atomic_load_n(G.at, __ATOMIC_ACQUIRE); const uint32_t n = 80u * SPARROW_BLOCK; if (w < n + SPARROW_BLOCK) return; int16_t *b = malloc(n * 4u); if (!b) return; uint64_t a = w - n - SPARROW_BLOCK; for (uint32_t i = 0; i < n;) { const uint32_t o = (uint32_t)((a + i) & (RING_N - 1u)), k = n - i < RING_N - o ? n - i : RING_N - o; memcpy(b + 2u * i, G.p + 2u * o, k * 4u); i += k; } FILE *q = fopen(f, "wb"); if (q) { fwrite(b, 4, n, q); fclose(q); SAY("sparrow-rx: kept 40 ms of samples\n"); } free(b); }
-static void *mind(void *x) { (void)x; double b = now_us() / 1e6, since = -1, alone = b; int st = 0, dumped = 0, dumps = 0, more = 0, was_g = 99, cold = -1; double more_at = b + 14, warm_at = 0; const char *df = getenv("SPARROW_DUMP"); if (C.live) { C.set = 0; word("look", "looking for the VTX"); } else word("look", "listening only");
+static void *mind(void *x) { (void)x; int at = 0, only = 0, job = 0, bind_at = -1; uint32_t fresh = 0; double home = 0; char nf[300] = ""; double b = now_us() / 1e6, since = -1, alone = b; int st = 0, dumped = 0, dumps = 0, more = 0, was_g = 99, cold = -1; double more_at = b + 14, warm_at = 0; const char *df = getenv("SPARROW_DUMP"); if (C.live) { C.set = nv ? V[0].search : any_set; at = nv ? 0 : -1; word("look", "looking for the VTX"); } else word("look", "listening only");
     while (!C.over && !stop) { usleep(40000); double q, v; heard(&q, &v); const double t = now_us() / 1e6; if (!dumped && C.blocks > 4000 && (q < .2 || t - b > 8)) { dump(df); dumped = 1; } if (dumped && !dumps && v < .5 && t - b > 2) { char p[300]; if (df) { snprintf(p, sizeof p, "%s2", df); dump(p); } dumps = 1; }
         /* no picture: a few more looks at what is there, soon after the gain has changed and every 12 s */
         if (was_g != C.gain) { if (was_g != 99 && t - b > 2.5 && more_at > t + .4) more_at = t + .4; was_g = C.gain; } if (df && v > 2 && more < 5 && t > more_at) { char p[300]; snprintf(p, sizeof p, "%s%d", df, 3 + more++); dump(p); SAY("sparrow-rx: they are number %d, at gain %d\n", 2 + more, C.gain); more_at = t + 12; }
@@ -183,9 +196,17 @@ static void *mind(void *x) { (void)x; double b = now_us() / 1e6, since = -1, alo
             if (now_c >= 80 || (now_c >= 0 && now_c - cold >= 15 && !getenv("SPARROW_HEAT"))) { SAY("failed: the goggles are getting too warm (%d C, %d C at the start), so the calls were ended\n", now_c, cold); C.hot = 1; C.over = 1; break; } }
         if (q < 1) alone = t; if (C.idle > 0 && t - alone > C.idle) { word("over", "no VTX for a long time"); C.over = 1; break; } if (q < .25) { if (since < 0) since = t; } else since = -1;
         if (!C.live) { static int on; const int w = v < 1; if (w != on) { on = w; word(on ? "on" : "look", on ? "video" : "no video"); } continue; }
-        if (st == 0 && t - b > 1.1 && since > 0 && t - since > .3) { C.set = 1; st = 1; b = t; word("on", "connected"); }
-        else if (st == 1 && t - b > 5 && (q > 2.5 || (t - b > 6 && v > 4))) { SAY("it was there for %.0f s\n", t - b); C.set = -1; st = 2; b = t; word("lost", "lost"); }
-        else if (st == 2 && t - b > 2.4) { C.set = 0; st = 0; b = t; since = -1; word("look", "looking for the VTX"); } }
+        /* 0: looking: the known ones and any in bind mode by turns (at: which, -1: any). For a while after a loss only the one that was lost. 1: connected, 2: silent, so that the VTX lets go. 3: making calls for a new one, 4: telling it that it is ours, 5: waiting for its restart */
+        if (st == 0) {
+            if (at >= 0 && t - b > 1.1 && since > 0 && t - since > .3) { C.set = V[at].link; C.linked = 1; st = 1; b = t; word("on", "connected"); if (V[at].id[0]) SAY("sparrow-rx: VTX %s\n", V[at].id); vtx_first(at, 0); continue; }
+            if (at < 0 && t - b > 1 && since > 0 && t - since > .5 && (fresh = named())) { if (nv >= 8) nv = 7; job = make_calls(fresh, nf, sizeof nf); if (job > 0) { SAY("sparrow-rx: VTX %08x is in bind mode\n", fresh); st = 3; b = t; word("take", "found, taking it over"); continue; } }
+            if (only && t - home > 20) only = 0;
+            const double turn = at < 0 ? (since > 0 ? 8 : 5) : nv > 1 ? 4 : 6; if (!only && any_set >= 0 && t - b > turn) { at = at + 1 >= nv ? -1 : at + 1; if (at < 0 && any_set < 0) at = 0; C.set = at < 0 ? any_set : V[at].search; b = t; since = -1; } }
+        else if (st == 3) { int w = 0; const int k = waitpid(job, &w, WNOHANG); if (k == job || t - b > 30) { const int s0 = W.sets; if (k == job && WIFEXITED(w) && !WEXITSTATUS(w) && calls_open(nf) == 5) { bind_at = s0; char id[12]; snprintf(id, sizeof id, "%08x", fresh); int e = 0; while (e < nv && strcmp(V[e].id, id)) e++; if (e == nv) nv++; snprintf(V[e].id, sizeof V[e].id, "%s", id); V[e].search = s0 + 3; V[e].link = s0 + 4; at = e; SAY("sparrow-rx: its calls took %.1f s\n", t - b); C.set = s0; st = 4; b = t; } else { SAY("sparrow-rx: the calls for this VTX could not be made\n"); if (k != job) kill(job, SIGKILL); at = nv ? 0 : -1; C.set = nv ? V[0].search : any_set; st = 0; b = t; since = -1; word("look", "looking for the VTX"); } if (!no_load()) unlink(nf); } }
+        else if (st == 4) { if (t - b > 2) { C.set = bind_at + 1; st = 5; b = t; since = -1; word("back", "waiting for it to restart"); } }
+        else if (st == 5) { if (t - b > 2 && since > 0 && t - since > .3) { C.set = bind_at + 2; C.linked = 1; st = 1; b = t; vtx_first(at, 1); word("on", "connected"); SAY("sparrow-rx: VTX %s, new\n", V[at].id); } else if (t - b > 25) { SAY("sparrow-rx: it did not come back\n"); st = 0; b = t; since = -1; C.set = V[at].search; word("look", "looking for the VTX"); } }
+        else if (st == 1) { if (t - b > 5 && (q > 2.5 || (t - b > 6 && v > 4))) { SAY("it was there for %.0f s\n", t - b); C.set = -1; C.linked = 0; st = 2; b = t; word("lost", "lost"); } }
+        else if (t - b > 2.4) { C.set = V[at].search; st = 0; b = home = t; only = 1; since = -1; word("look", "looking for the VTX"); } }
     return NULL; }
 
 /* ---- the protections, tried with the amplifier off ---- */
@@ -211,7 +232,7 @@ int main(int c, char **v) {
     else if (c == 3 && !strcmp(v[1], "dry")) { if (calls_open(v[2]) < 0) return 1; if (load(1) < 0 || tune(5805, 10) < 0 || tx_config(0) < 0) SAY("failed: the radio did not get ready\n"); else if (!temps_ok()) SAY("failed: the temperatures could not be read, or it is too hot\n"); else { C.set = 0; const int k = run(5805, 10, now_us() + (uint64_t)(18e6 * slow()), 1, 1); const uint32_t *h = last.h; printf("practice: %u blocks, %u lost, %u torn; %u calls, %u missed, %u late, watchdog %u and %u\n", h[SPH_SEQ], h[SPH_LOST], h[SPH_TORN], h[SPH_FIRES], h[SPH_MISSES], h[SPH_LATE], h[SPH_WDOG], h[SPH_ON] >> 8);
         const uint32_t want = no_load() ? 20u : 1100u; if (k < 0) printf("failed: the practice run broke off\n"); else if (h[SPH_FIRES] < want || h[SPH_MISSES] > h[SPH_FIRES] / 50u + 60u) printf("failed: too few calls were ready in time\n"); else { printf("practice good\n"); r = 0; } } }
     else if (c == 6) { const int mhz = atoi(v[1]), gain = atoi(v[2]); const double secs = atof(v[4]); stopfile = v[5]; const char *cf = getenv("SPARROW_CALLS"), *id = getenv("SPARROW_IDLE"); if (mhz != 5805 || gain < LEVEL_MIN || gain > LEVEL_MAX || !(secs > 0)) { SAY("failed: numbers out of range\n"); return 2; }
-        C.link = getenv("SPARROW_LINK"); C.state = getenv("SPARROW_STATE"); C.idle = id ? atof(id) : 0; C.live = cf != NULL; if (cf && calls_open(cf) < 0) return 1; if (getenv("KOOKA_RING") && ring_open(getenv("KOOKA_RING")) < 0) { SAY("failed: no memory for the samples\n"); return 1; } out = open(v[3], O_WRONLY); if (out < 0) { SAY("failed: nobody takes the samples\n"); return 1; } (void)fcntl(out, F_SETPIPE_SZ, 1 << 20);
+        C.link = getenv("SPARROW_LINK"); C.state = getenv("SPARROW_STATE"); C.idle = id ? atof(id) : 0; C.live = cf != NULL; if (cf) { char l[2048]; snprintf(l, sizeof l, "%s", cf); for (char *q = l, *f; (f = strtok(q, " ")) != NULL; q = NULL) if (vtx_add(f) < 0) return 1; const char *a_ = getenv("SPARROW_ANY"); if (a_) { any_set = W.sets; if (calls_open(a_) != 1) return 1; } if (!nv && any_set < 0) { SAY("failed: no calls\n"); return 1; } } if (getenv("KOOKA_RING") && ring_open(getenv("KOOKA_RING")) < 0) { SAY("failed: no memory for the samples\n"); return 1; } out = open(v[3], O_WRONLY); if (out < 0) { SAY("failed: nobody takes the samples\n"); return 1; } (void)fcntl(out, F_SETPIPE_SZ, 1 << 20);
         { struct sched_param sp; memset(&sp, 0, sizeof sp); sp.sched_priority = 6; if (sched_setscheduler(0, SCHED_FIFO | SCHED_RESET_ON_FORK, &sp)) (void)!nice(-15); }
         if (load(cf != NULL) < 0) SAY("failed: %s\n", stop ? "stopped" : "the radio did not start");
         else if (cf && (tx_tables() < 0 || (!testenv("SPARROW_NOCAL") && tx_cal() < 0))) SAY("failed: the transmitter's checks did not pass, so nothing was sent\n");
