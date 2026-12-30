@@ -122,7 +122,7 @@ private:
 
   void work() {
     pthread_setname_np(pthread_self(), "decoder");
-    setpriority(PRIO_PROCESS, 0, -8); auto dec = std::make_unique<FastDecoder>(F); dec->hint_bpsk = true; ShotResult R;
+    setpriority(PRIO_PROCESS, 0, std::getenv("KOOKA_HEAT") && *std::getenv("KOOKA_HEAT") ? -14 : -8); auto dec = std::make_unique<FastDecoder>(F); dec->hint_bpsk = true; ShotResult R;
     for (;;) { Job j; { std::unique_lock<std::mutex> l(jm); jc.wait(l, [&] { return ending || !jobs.empty(); }); if (ending) return; j = std::move(jobs.front()); jobs.pop_front(); behind = jobs.size(); }
       if (j.what == Job::SEARCH) { dec->only = false; dec->ITER = 25; search(j, *dec); continue; }
       Burst &b = *j.b; const uint64_t a = us(); auto spent = [&] { n.work_us += us() - a; std::lock_guard<std::mutex> l(sm); for (int i = 0; i < 6; i++) st.t[i] += dec->st_.t[i]; dec->st_ = Stages(); }; Native in;

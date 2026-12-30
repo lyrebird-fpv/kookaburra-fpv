@@ -58,7 +58,7 @@ var removeSh []byte
 //go:embed files/menu-*
 var menuFiles embed.FS
 
-const version = "40"
+const version = "41"
 
 const remote = "/data/local/tmp"
 
