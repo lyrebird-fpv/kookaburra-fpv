@@ -12,7 +12,7 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 
 > [!WARNING]
 > **Experimental: do not fly with this. Use it at your own risk.**
-> - It has only been tested on the bench and in a few rooms, on one pair of goggles. See [Before flying](#before-flying).
+> - It has only been tested on the bench and carried around, on one pair of goggles. See [Before flying](#before-flying).
 > - It needs modified goggles. There is no known way to recover them if something goes badly wrong.
 > - It is not meant for any other goggles or firmware version, and refuses to add its menu entry on another version.
 
@@ -25,17 +25,18 @@ Made for G3 goggles on firmware 01.00.1600, with WS digital VTXs. An independent
 |---|---|
 | KOOKABURRA entry in the aircraft list | Working |
 | Receiving with the goggles' own radio | Working |
-| Keeping the VTX sending, using the goggles' own Wi-Fi chip | Working. Longest connection so far about 4 minutes, ended by a battery change |
+| Keeping the VTX sending, using the goggles' **main radio** | Working from the menu entry since version 40, at 4 dBm at most. Longest connection so far about 100 seconds |
+| The same with the goggles' Wi-Fi chip | Working, and can still be chosen in the menu. Longest connection so far about 4 minutes |
 | Live 720p picture in the goggles | Working in bench tests of up to 11 minutes |
-| Stable link | Good once the picture is there. **Connecting is not:** the VTX often drops out just as its video should begin, and is away for about 20 s then. Finding it again after a battery change can take 30 to 60 s. Being worked on |
-| Processor headroom | Very small: 0–4 % idle with a picture |
-| Full-screen picture | Working in a short test with version 29, using the goggles' 2D graphics chip. Falls back to the 1:1 picture |
-| Signal strength, VTX voltage and temperature, Betaflight OSD in the picture | Working in a short test with version 31. The strength is in dB from a zero of its own, not calibrated dBm |
-| Range | A few rooms so far. At the far end the goggles still heard the VTX with 13–15 dB, but the VTX heard the goggles with only 2–3 dB, and the link dropped for about 2 s |
-| Menu in the goggles (press the joystick): recording, goggle power, what is shown | Working. The VTX's own power is not in it any more: set that on the GX or through the flight controller. Changing it from here made the VTX drop out in a test |
-| Recording to the SD card, by itself while the craft is armed | New in version 39, tested on a PC only |
-| Binding | Working: the goggles learn the VTX's ID when its bind button is pressed |
-| Calling the VTX with the G3's main radio instead of the Wi-Fi chip | **First success on 29 December**, in a [test version of its own](#using-the-main-radio-sparrow2). The VTX heard the goggles about 14 dB better. Runs of up to 55 s so far |
+| Stable link | Good near by. **Coming back after the VTX was out of reach is not proven:** with version 40 on the Wi-Fi chip the picture did not return, even with the VTX close again. Version 42 changes that; so far it is tested on a PC only |
+| Processor headroom | Small: 1–13 % idle with a picture |
+| Full-screen picture | Working, using the goggles' 2D graphics chip. Falls back to the 1:1 picture |
+| Signal strength, VTX voltage and temperature, Betaflight OSD in the picture | Working. The strength is in dB from a zero of its own, not calibrated dBm |
+| Range | **Not measured.** Over the Wi-Fi chip at its low setting the picture stayed good until a second before it was gone. Since version 42 the goggles say **SIGNAL FADING** and **TURN BACK** before that; not tried in the open yet |
+| Menu in the goggles (press the joystick): recording, what transmits, what is shown | Working. The VTX's own power is not in it any more: set that on the GX or through the flight controller. Changing it from here made the VTX drop out in a test |
+| Recording to the SD card | Working while armed (74 MB without a picture left out). Off by default with the main radio, to spare the processor |
+| A log of every session | New in version 40: the last 30, on the goggles and on the SD card |
+| Binding | Working over the Wi-Fi chip. Since version 43 the main radio does it too, and up to 8 VTXs are remembered: tested on a PC only |
 | Changing the VTX channel from the goggles | Planned |
 
 ### Measured on real goggles
@@ -54,9 +55,9 @@ Sessions on 27 and 28 December 2026, on 5805 MHz:
 
 ## How it works
 
-1. **Receive.** The goggles' radio delivers raw samples at 27 MS/s, with the radio program from OpenOFDM.
+1. **Receive.** The goggles' radio delivers raw samples: at 22.4 MS/s with our build of the fpvos radio programs, or at 27 MS/s with the one from OpenOFDM when the Wi-Fi chip transmits.
 2. **Decode.** A decoder derived from Fire18Parrot's AVATAR-OPENRX turns the samples into H.265 on the goggles' four Cortex-A55 cores.
-3. **Answer.** A WS VTX expects to hear from its goggles. The goggles' Wi-Fi chip sends those replies.
+3. **Answer.** A WS VTX expects to hear from its goggles. The goggles' main radio sends those replies, or their Wi-Fi chip.
 4. **Display.** The goggles' hardware video decoder shows the picture. BACK exits and returns the radio to normal.
 
 ### Making it fast enough
@@ -65,17 +66,21 @@ The first on-goggles speed test decoded QPSK at **0.12× real time**. The fast p
 
 ## Using the main radio (Sparrow2)
 
-> [!CAUTION]
-> **Transmitting with the main radio is on hold.** The protection against an overheating radio amplifier turned out not to work: the temperatures that Sparrow showed were left over from the goggles' normal radio software. The version here now, S15, has its transmitting steps closed. **Do not run steps 3 and 4 of S11 or older.** Details are in [`sparrow/README.md`](sparrow/README.md). The main version calls through the Wi-Fi chip and is not affected by this.
+Since version 40 the KOOKABURRA entry calls the VTX with the **G3's main radio** (Sparrow2), the one that also receives the picture, at 4 dBm at most. The Wi-Fi chip stays off. What that improves, on the same goggles:
 
-The main version calls the VTX with the goggles' Wi-Fi chip. `sparrow/` holds a test version that calls it with the **G3's main radio** instead, the one that also receives the picture, at 4 dBm at most. On 29 December 2026 it ran on real goggles for the first time with a live picture:
+| | Wi-Fi chip, low setting | Main radio |
+|---|---|---|
+| The VTX hears the goggles with (median) | about 7 dB | **about 22 dB** |
+| Video read while connected near by | 85–100 % each second (version 40) | **99–100 %** nearly all the time, for about 100 s (version 42) |
+| Radio to display, typical | 11–90 ms (version 40) | 8–16 ms (version 42) |
 
-- **The VTX hears the goggles about 14 dB better**: 21.7 dB instead of 7.4 dB, against the Wi-Fi chip at its low setting. This was the weak side of the link. More range is likely, but not tested yet.
-- **The VTX answered in under a second**, both times. With the Wi-Fi chip it took 1.5 to 5 s in the tests of that day.
-- **98.5 % of the video** arrived in 40 seconds at 100 pictures a second.
-- **One radio does it all**, and the Wi-Fi chip stays off.
+Part of the shorter delay comes from version 41, which puts the picture before the goggles' other programs.
 
-The delay is about the same. With version S11 the link also got over two short freezes of the goggles' software, 0.15 and 0.2 s, with the picture back after about a third of a second. The Windows app is [`sparrow/Kookaburra-Sparrow-Test.exe`](sparrow/Kookaburra-Sparrow-Test.exe), version S15, which only listens and measures. All tests and results are in [`sparrow/README.md`](sparrow/README.md); read that first.
+**The overheating protection works now.** An earlier warning here said that it did not, and transmitting was on hold for it. The radio now measures its two amplifiers itself, about six times a second. In four runs on real goggles, with the amplifiers off, the calls ended within 0.05 s when the limit was put below the temperature, and for good within a second when the readings stopped. While really transmitting, the amplifiers have stayed at 53 °C or below; the limit is 70 °C. **Do not use the transmitting steps of the old test versions S11 or older.**
+
+**What can end the video in the air:** an amplifier at 70 °C (a warning comes at 62 °C), readings that stop, 30 minutes of transmitting in one go (a countdown shows for the last 5), or the VTX getting too hot or too far away.
+
+`sparrow/` holds the source, a Windows test app and every test: [`sparrow/README.md`](sparrow/README.md).
 
 ## Timeline
 
@@ -84,8 +89,8 @@ The delay is about the same. With version S11 the link also got over two short f
 | 27 Dec | First public version: live picture, menu entry, binding, OSD, signal readout. The tinkerglass mod is added |
 | 28 Dec | **35**: can be kept after a restart, and removes its saved data. **36**: faster decoding, less delay, recording. **39**: back to the more reliable connection of version 32, recording while armed, no VTX power settings. First Sparrow version, on a PC only |
 | 29 Dec | Sparrow S2 to S10: from no signal to the first live picture with the main radio alone. S11: gets over a short freeze. S12 and S13: the radio's temperatures were not live, so transmitting stops. S14: the chip's temperature is read live by our own program. S15: the same for the amplifiers, not tried on goggles yet |
-| Next | Find the two amplifier sensors, and end transmitting by itself when they get too hot or stop answering |
-| After that | Longer runs, the main radio in the goggles' own menu entry, and the tests below |
+| 30 Dec | Sparrow S16 to S18: both amplifier sensors found, and a cut-off that acts on live readings, proven with the amplifiers off. S19: transmitting again, 40 and 45 s with a good picture. **40**: the main radio in the goggles' menu entry, without a PC, and a log of every session. **41**: less delay; the log names what writes to the storage during a freeze. **42**: warnings before the signal is gone, a change for the picture that did not come back. **43**: several VTXs, paired by the main radio |
+| Next | The picture comes back after the VTX was out of reach, on real goggles. Pairing several VTXs on real goggles. Longer runs, and the tests below |
 
 There are no dates for what comes next. Each step waits for the one before to work on real goggles.
 
@@ -96,17 +101,18 @@ There are no dates for what comes next. Each step waits for the one before to wo
 **To be solved first**
 
 - [x] The picture comes back quickly after a short freeze of the goggles: about a third of a second, both times, in one run with S11
-- [ ] The temperatures of the goggles' radio (its amplifiers and chip, not the VTX) are read while it transmits. The chip's is read live since S14; the amplifiers' are still missing, so the cut-off for an overheating amplifier does not work yet. No transmitting with the main radio until this is solved
-- [ ] What makes the goggles' software stand still is found
-- [ ] Sparrow runs from the goggles' menu entry, without a PC
+- [x] The temperatures of the goggles' radio amplifiers are read while it transmits, and it stops when they get too hot or are not read any more
+- [x] The main radio transmits from the goggles' menu entry, without a PC
+- [ ] The picture comes back by itself after the VTX was out of reach
+- [ ] The short freezes of the goggles' software (0.15 to 0.3 s) are gone, or shown to do no harm. They come together with waiting for the goggles' storage; the goggles' own flight recorder wrote the most around them
 
 **On the bench, props off**
 
 - [ ] 10 connections in a row, without one that fails or drops at the start
-- [ ] 30 minutes without a break, on the goggles' battery, with the temperatures of goggles and VTX noted
+- [ ] 10 minutes without a break, on the goggles' battery, with the temperatures of goggles and VTX noted
 - [ ] VTX battery pulled and plugged in again, 10 times: how long until the picture is back
 - [ ] Signal covered and uncovered: the picture comes back by itself
-- [ ] Arm and disarm, motors running without props: no break, and the recording starts and stops
+- [ ] Arm and disarm, motors running without props: no break, and the recording starts and stops. Arming several times made no break in one run
 - [ ] The control link keeps its full signal while the goggles transmit
 - [ ] Delay from camera to eye, measured. So far only the part from radio to display is known
 - [ ] The transmitted power, measured with an instrument
@@ -159,14 +165,19 @@ To take off tinkerglass and all of its mods at once, use its **Uninstall and rem
 1. Take the props off, fit the VTX's antenna and point a fan at it.
 2. Close OpenOFDM and PC Display, and turn off Wi-Fi, hotspot and Screen Cast on the goggles.
 3. Open *Select Aircraft* and choose **KOOKABURRA**.
-4. The first time, press the VTX's bind button when the goggles say *Looking for your VTX*. They remember it from then on.
-5. Press the joystick for recording, goggle power, what is shown, and saved data. BACK ends it.
+4. The first time, press the VTX's bind button once when the goggles say *Looking for your VTX*. They remember it from then on.
+5. Press the joystick for recording, what transmits, what is shown, and saved data.
+6. Press BACK to end it, before you switch the goggles off: that saves the log. Open it afresh for every battery.
+
+**Several VTXs:** press each one's bind button once. After that the goggles look for the last five by turns, and connect to the one that is on. Switch on one at a time.
+
+The first line of the readout says **MAIN** or **WIFI**: what is transmitting.
 
 If the normal radio does not come back afterwards, restart the goggles.
 
 ### Recording
 
-Recording begins by itself when you arm and stops about 3 seconds after you disarm. In the menu, *Record to SD card* can also be **OFF**, or **ON** for whenever there is a picture. **REC** and the time stand in the signal readout meanwhile.
+*Record to SD card* in the menu is **OFF** at first while the main radio transmits, because the processor has little left. **WHEN ARMED** begins when you arm and stops about 3 seconds after you disarm; **ON** records whenever there is a picture. **REC** and the time stand in the signal readout meanwhile.
 
 - **Unplug the USB cable.** While the goggles are connected to a PC, they hand their SD card to it and cannot record. The readout says **UNPLUG USB** then.
 - The files are in the folder `Kookaburra` on the card, as `KOOKA_0001.mp4` and so on: H.265, 720p, without the OSD. If your player does not open them, try VLC.
@@ -175,15 +186,15 @@ Recording begins by itself when you arm and stops about 3 seconds after you disa
 
 ### Reporting a test
 
-Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
+Good or bad, please open a [test report](https://github.com/lyrebird-fpv/kookaburra-fpv/issues/new/choose). The logs of all sessions are copied to the PC by *Logs for Claude* in the Windows helper, and lie on the SD card in `Kookaburra/logs`. With the mod, the log is in tinkerglass's diagnostics file, as `tinkerglass/run/kookaburra/session.log`. Nothing is uploaded by itself. For questions and general chat, use the [Discord](https://discord.gg/A6nutuyaA).
 
 ### The Windows helper
 
-`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. A built copy lies in this repository, [`Kookaburra-Helper.exe`](Kookaburra-Helper.exe), a test build of version 39. Windows may warn about it, because it is not signed. You can also build it yourself (see Building).
+`Kookaburra-Helper.exe` is the tool for development: speed, radio and VTX tests, and the menu entry without a mod. It needs OpenOFDM as well. A built copy lies in this repository, [`Kookaburra-Helper.exe`](Kookaburra-Helper.exe), a test build of version 43. This is the only way to get the main radio in the menu entry so far: the mod still uses the Wi-Fi chip. Windows may warn about it, because it is not signed. You can also build it yourself (see Building).
 
 ## This software transmits
 
-The goggles' Wi-Fi chip sends on 5.8 GHz to keep the VTX running. Goggle power starts on low. Higher settings reach further, but **may not be allowed where you are**: check your local rules before you choose one. Only use it with your own VTX.
+The goggles' main radio or their Wi-Fi chip sends on 5.8 GHz to keep the VTX running, also while they look for one. The main radio is held to 4 dBm, worked out from the goggles' calibration and not measured. The Wi-Fi chip starts on low; its higher settings reach further, but **may not be allowed where you are**: check your local rules. Only use it with your own VTX.
 
 ## Building
 
@@ -204,6 +215,7 @@ test/run.sh   # needs numpy; ffmpeg enables the video test
 | `mod.json`, `mod/`, `assets/` | the tinkerglass mod |
 | `menu/` | the menu entry, its messages and the full-screen add-on |
 | `app/` | the Windows helper |
+| `sparrow/` | the main radio's programs, and the test app for them |
 | `*.sh` | the scripts that run on the goggles |
 | `test/` | see `test/README.md` |
 
