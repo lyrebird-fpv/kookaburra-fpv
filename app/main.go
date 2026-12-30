@@ -58,7 +58,7 @@ var removeSh []byte
 //go:embed files/menu-*
 var menuFiles embed.FS
 
-const version = "41"
+const version = "42"
 
 const remote = "/data/local/tmp"
 
@@ -180,6 +180,7 @@ type Real struct {
 	X    float64 `json:"x"`
 }
 type State struct {
+	Version  string             `json:"version"`
 	Files    bool               `json:"files"`
 	FilesErr string             `json:"filesErr"`
 	Adb      string             `json:"adb"`
@@ -1108,8 +1109,16 @@ func (a *App) watch(id string, bind bool) func(State) error {
 }
 
 // Puts KOOKABURRA into the goggles' Select Aircraft menu, in memory only (add.sh). Sends nothing: that begins when somebody chooses it there.
-func (a *App) entry(show string) func(State) error {
+// The VTX: the one that the goggles know, else the last one that this PC knows (removing takes it off the goggles, and without one the Wi-Fi chip has to send); fresh: none, so that a new one can be paired.
+func (a *App) entry(show string, fresh bool) func(State) error {
 	return func(s State) error {
+		id := "new"
+		if !fresh {
+			a.learnID(s)
+			if id = strings.ToLower(a.get().VtxID); !vtxID.MatchString(id) {
+				id = "-"
+			}
+		}
 		a.set(func(s *State) { s.Cleaned = false })
 		a.phase("Copying the menu entry to the goggles")
 		for _, f := range [][2]string{{"wifi.sh", "kooka-wifi.sh"}, {"kooka-core-goggles", "kooka-core"}, {"kooka-rx", "kooka-rx"}, {"menu-main-core", "kooka-main-core"}, {"menu-main-rx", "kooka-main-rx"}, {"menu-ap.bin", "kooka-ap.bin"}, {"menu-l1c-tx.bin", "kooka-l1c-tx.bin"}, {"menu-start.sh", "kooka-start.sh"}, {"menu-font.bin", "kooka-font.bin"}, {"menu-notes.bin", "kooka-notes.bin"}, {"menu-row.so", "kooka-row.so"}, {"menu-wide.so", "kooka-wide.so"}, {"menu-tile.rgba", "kooka-tile.rgba"}, {"menu-mod.json", "kooka-mod.json"}, {"menu-launch.sh", "kooka-launch.sh"}, {"menu-add.sh", "kooka-add.sh"}} {
@@ -1131,7 +1140,7 @@ func (a *App) entry(show string) func(State) error {
 				a.phase("The goggles' menu starts again. It goes dark for a moment (up to 2 minutes)")
 			}
 		}
-		if err := a.adb(s, 6*time.Minute, take, "shell", "sh "+remote+"/kooka-add.sh - "+show); err != nil {
+		if err := a.adb(s, 6*time.Minute, take, "shell", "sh "+remote+"/kooka-add.sh "+id+" "+show); err != nil {
 			if a.ctx.Err() != nil {
 				return err
 			}
@@ -1329,6 +1338,14 @@ func (a *App) radioFree() error {
 	return nil
 }
 
+// The VTX that KOOKABURRA in the goggles' menu has learned.
+func (a *App) learnID(s State) {
+	o, _ := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "cat "+remote+"/kooka-app/vtx 2>/dev/null")
+	if id := strings.TrimSpace(o); vtxID.MatchString(id) && id != strings.ToLower(a.get().VtxID) {
+		a.keepID(id)
+	}
+}
+
 // The VTX's ID is asked for once.
 func (a *App) keepID(id string) {
 	id = strings.ToUpper(id)
@@ -1359,13 +1376,14 @@ func (a *App) do(what, arg string) error {
 		}
 		return a.start("watch", true, a.watch(id, what == "watchbind"))
 	case "entry": // no ID: a VTX in bind mode says its own. What to show: r the readout, o the flight controller's OSD
+		arg, fresh := strings.CutPrefix(arg, "new:")
 		if arg != "ro" && arg != "r" && arg != "o" {
 			arg = "-"
 		}
 		if err := a.radioFree(); err != nil {
 			return err
 		}
-		return a.start("entry", true, a.entry(arg))
+		return a.start("entry", true, a.entry(arg, fresh))
 	case "unwatch":
 		s := a.get()
 		if s.Job.Running && s.Job.Kind == "watch" {
@@ -1575,7 +1593,7 @@ func main() {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	a.token = hex.EncodeToString(b)
-	a.s = State{Conn: Conn{State: "none", Others: []string{}, Busy: []string{}}, Idle: -1, Job: Job{Log: []string{}}, Folder: a.rec, Recs: len(a.recordings()) > 0, CanFetch: runtime.GOOS == "windows" || os.Getenv("KOOKA_ADB_URL") != ""}
+	a.s = State{Version: version, Conn: Conn{State: "none", Others: []string{}, Busy: []string{}}, Idle: -1, Job: Job{Log: []string{}}, Folder: a.rec, Recs: len(a.recordings()) > 0, CanFetch: runtime.GOOS == "windows" || os.Getenv("KOOKA_ADB_URL") != ""}
 	if err := a.unpack(); err != nil {
 		a.s.FilesErr = err.Error()
 	} else {

@@ -3,7 +3,7 @@
   "sdk": "^1.5.0",
   "id": "kookaburra",
   "name": "Kookaburra FPV",
-  "version": "0.41.0",
+  "version": "0.42.0",
   "summary": "Live digital video from a WS VTX, with the goggles' own hardware.",
   "description": "Adds KOOKABURRA to Select Aircraft: pick it, and the goggles find your WS digital VTX, connect to it and show its 720p picture with signal strength, VTX voltage and temperature, and the Betaflight OSD. Press the joystick for recording to the SD card, goggle power and what is shown. It records by itself while your craft is armed. New to these goggles? Press the VTX's bind button when it says Looking for your VTX. EXPERIMENTAL: bench tests only, do not fly with this. Take the props off and keep a fan on the VTX: it went from 43 to 91 °C in a minute without one. It TRANSMITS on 5.8 GHz: goggle power starts on low, and higher settings may not be allowed where you are, so check your local rules. Close OpenOFDM, PC Display and the goggles' Wi-Fi first. KEEP IT OR NOT: 'Try until restart' loads it into memory only. 'Apply this plan' keeps it after a restart, so do that only once a try has worked. TO REMOVE IT: set Saved data to 'Delete on exit' in its menu and press BACK, then unselect Kookaburra on the tinkerglass page and apply.",
   "authors": [

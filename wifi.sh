@@ -28,9 +28,9 @@ fail() { quiet; say "$1"; echo "failed: $1" >>"$E"; exit 1; }
 case "$1" in watch) JOB=wifi-live; ID=$2;; watch-bind) JOB=wifi-live-bind; ID=$2;; watch-both) JOB=wifi-live-both; ID=$2;; esac; WATCH=; case $JOB in wifi-live*) WATCH=1;; esac
 [ $JOB != wifi-bind ] && [ -z "$WATCH" ] || case "$ID" in -) [ $JOB = wifi-live-both ] || fail "the VTX's ID has 8 digits";; ????????) case "$ID" in *[!0-9a-f]*) fail "the VTX's ID has 8 digits";; esac;; *) fail "the VTX's ID has 8 digits";; esac
 # From the goggles' menu the main radio transmits as well as it receives (Sparrow, 4 dBm at most, with its own protections), unless the menu says Wi-Fi. To pair a VTX, or if the radio's programs are another version than the one that was measured, it is the Wi-Fi chip.
-MAIN=; CORE=$B/kooka-core; RXP=$B/kooka-rx; SEND=$(sed -n 's/^transmitter=//p' "$KEEP/settings" 2>/dev/null); SEND=${SEND:-0}
-if [ -n "$KOOKA_MENU" ] && [ "$SEND" = 0 ] && [ "$ID" != - ] && [ -x "$B/kooka-main-rx" ]; then H_=$(sha256sum "$Z/vendor/modem_firmware/sparrow2/za530_pro/scp.img" 2>/dev/null)
-  if [ "${H_%% *}" = ${KOOKA_SCP:-0d657898803c000be759d0dd84d4c01bb9e3d3cfa3500a09168e4df65e20ee29} ]; then MAIN=1; CORE=$B/kooka-main-core; RXP=$B/kooka-main-rx; else say "these goggles have another version of the radio's sensor program, so the Wi-Fi chip sends"; fi; fi
+MAIN=; NEXT=; PAIRED=; CORE=$B/kooka-core; RXP=$B/kooka-rx; SEND=$(sed -n 's/^transmitter=//p' "$KEEP/settings" 2>/dev/null); SEND=${SEND:-0}
+if [ -n "$KOOKA_MENU" ] && [ "$SEND" = 0 ] && [ -x "$B/kooka-main-rx" ]; then H_=$(sha256sum "$Z/vendor/modem_firmware/sparrow2/za530_pro/scp.img" 2>/dev/null)
+  if [ "${H_%% *}" = ${KOOKA_SCP:-0d657898803c000be759d0dd84d4c01bb9e3d3cfa3500a09168e4df65e20ee29} ]; then if [ "$ID" = - ]; then NEXT=1; else MAIN=1; CORE=$B/kooka-main-core; RXP=$B/kooka-main-rx; fi; else say "these goggles have another version of the radio's sensor program, so the Wi-Fi chip sends"; fi; fi
 if [ -n "$MAIN" ]; then say "transmitting: main radio"; else
 [ -x "$I" ] || fail "the goggles have no iwnpi tool"
 [ -n "$KOOKA_HOOK" ] || [ -x "${KOOKA_VIEW:-/vendor/tinkerglass/current/mods/open_ofdm/bin/open_ofdm_view}" ] || fail "OpenOFDM is not installed: add it on the tinkerglass page first"
@@ -98,7 +98,8 @@ if [ -n "$WATCH" ]; then
   FED=1; if [ -n "$MAIN" ]; then echo "the main radio sends the calls itself: see rx" >"$D/kooka-wifi-send.log"; else KOOKA_DIR=$D KOOKA_ASK=$M/kooka-ask KOOKA_STATE=$M/kooka-state KOOKA_VTX=$KEEP/vtx nice -n -5 "$B/kooka-core" $JOB "$M/kooka-link" $ID >"$D/kooka-wifi-send.log" 2>&1 & SN=$!; fi; WAS=; NOW=; n=0
   # Written down every 20 s while there is no picture, and as soon as one is gone, unless the craft was armed (writing can hold everything up): if the goggles are switched off then, the flight is still in the logs
   flying() { case "$(grep -E "^live: [0-9.]+ s: (not )?armed" "$M/kooka-live.log" 2>/dev/null | tail -n 1)" in *"not armed"*|"") return 1;; esac; }
-  while { [ -n "$MAIN" ] || kill -0 $SN 2>/dev/null; } && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null; do sleep 1; n=$((n+1)); BEFORE=$NOW; NOW=$(cat "$M/kooka-state" 2>/dev/null); { [ "$NOW" = on ] || { [ $((n%20)) != 0 ] && { [ "$BEFORE" != on ] || flying; }; }; } || (for f in $LOGS; do echo "-- $f"; cat "$M/$f"; done >"$D/kooka-now.log" 2>/dev/null) & [ -z "$KOOKA_MENU" ] || continue; NEW=$(grep -o "state: .*" "$D/kooka-wifi-send.log" | tail -n 1); [ "$NEW" = "$WAS" ] || { [ -z "$NEW" ] || echo "$NEW"; WAS=$NEW; }; NEW=$(tail -n 1 "$D/kooka-live.log"); case "$NEW" in "live "*s:*) echo "$NEW";; esac; done
+  while { [ -n "$MAIN" ] || kill -0 $SN 2>/dev/null; } && kill -0 $RX 2>/dev/null && kill -0 $LV 2>/dev/null; do sleep 1; n=$((n+1)); BEFORE=$NOW; NOW=$(cat "$M/kooka-state" 2>/dev/null); [ -z "$NEXT" ] || [ ! -s "$KEEP/vtx" ] || [ "$NOW" != on ] || { PAIRED=1; break; }; { [ "$NOW" = on ] || { [ $((n%20)) != 0 ] && { [ "$BEFORE" != on ] || flying; }; }; } || (for f in $LOGS; do echo "-- $f"; cat "$M/$f"; done >"$D/kooka-now.log" 2>/dev/null) & [ -z "$KOOKA_MENU" ] || continue; NEW=$(grep -o "state: .*" "$D/kooka-wifi-send.log" | tail -n 1); [ "$NEW" = "$WAS" ] || { [ -z "$NEW" ] || echo "$NEW"; WAS=$NEW; }; NEW=$(tail -n 1 "$D/kooka-live.log"); case "$NEW" in "live "*s:*) echo "$NEW";; esac; done
+  if [ -n "$PAIRED" ]; then say "paired: from here on with the main radio"; { : >"$X"; STOPPED=1; }; fi
   ASKED=; [ ! -e "$X" ] || ASKED=yes; if closed; then ASKED=yes; [ -e "$X" ] || { : >"$X"; STOPPED=1; }; fi      # Stop ends all three at about the same time: none of them has failed then
   Y=; [ -n "$ASKED" ] || kill -0 $RX 2>/dev/null || { Y=$(sed -n 's/^failed: //p' "$D/kooka-rx.log" | head -n 1); [ -n "$Y" ] || { [ -n "$MAIN" ] && grep -q "^state: no VTX for a long time" "$D/kooka-rx.log"; } || Y="the radio stopped"; }; [ -n "$ASKED" ] || kill -0 $LV 2>/dev/null || Y=${Y:-the display stopped}; [ -z "$Y" ] || { : >"$X"; STOPPED=1; }
   unwatch; for f in wifi-send live rx; do echo "-- $f"; cat "$D/kooka-$f.log"; done >>"$G"; echo "-- display" >>"$G"; grep -vE "desc\\+0x" "$M/kooka-bridge.log" 2>/dev/null | tail -n 30 >>"$G"; cat "$M/kooka-wide.log" >>"$G" 2>/dev/null; rm -f "$M/kooka-wide.log" "$M/kooka-bridge.log" "$M/kooka-link" "$M/kooka-state"
@@ -107,7 +108,7 @@ if [ -n "$WATCH" ]; then
   quiet; cat "$D/kooka-wifi-send.log"; grep -vE "^live +[0-9]" "$D/kooka-live.log"; grep -E "^(failed|radio):" "$D/kooka-rx.log"; cat "$D/kooka-radio" >>"$E"
   if grep -q "^RESULT: live" "$D/kooka-live.log"; then [ "$ASKED" != yes ] || echo "ended by Stop"; fi
   L=$(sed -n 's/^failed: [0-9]* ms: //p;s/^failed: //p' "$D/kooka-wifi-send.log" | head -n 1); [ -z "$Y" ] || fail "$Y"; [ -z "$L" ] || [ "$ASKED" = yes ] || fail "$L"; [ "$ASKED" != yes ] || { echo stopped >>"$E"; }
-  echo ok >>"$E"; exit 0
+  [ -z "$PAIRED" ] || { echo next >>"$E"; }; echo ok >>"$E"; exit 0
 fi
 KOOKA_DIR=$D "$B/kooka-core" $JOB "$O" $ID >"$D/kooka-wifi-send.log" 2>&1 & S=$!       # loads the signal, waits for the recording, sends, tidies up
 i=0; while kill -0 $S 2>/dev/null && [ $i -lt 90 ] && ! grep -q "$READY" "$D/kooka-wifi-send.log"; do sleep 1; i=$((i+1)); done

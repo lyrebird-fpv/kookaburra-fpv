@@ -27,6 +27,10 @@ fi
 ID=; read ID <"$KEEP/vtx" 2>/dev/null; ID=${ID:--}; { date; echo "from the goggles' menu, VTX $ID"; grep -E "Cpus_allowed_list|Groups|Seccomp" /proc/self/status; cat /proc/self/cgroup; grep -E "MemAvail" /proc/meminfo; cat /proc/loadavg; [ -z "$KOOKA_KEEP" ] || { echo "mod $KOOKA_PACK_ID, firmware $(getprop ro.build.version.incremental)"; head -n 6 "$D/kooka-wide-test" 2>/dev/null | cut -c1-200; }; } >"$L" 2>&1
 KOOKA_MENU=1 KOOKA_BIN=$B ${KOOKA_SH:-sh} "$B/kooka-wifi.sh" watch-both "$ID" >>"$L" 2>&1; R=$?
 echo "ended: $R: $(tr '\n' ';' <"$D/kooka-wifi-result")" >>"$L"; cat "$D/kooka-wifi.log" >>"$L" 2>/dev/null; keep "$L"
+# A new VTX is paired by the Wi-Fi chip. Then the same once more, with the main radio
+if [ $R = 0 ] && grep -q "^next" "$D/kooka-wifi-result" && read ID <"$KEEP/vtx"; then mv -f "$L" "$L.1"; { date; echo "after pairing, VTX $ID"; } >"$L"; rm -f "$D/kooka-stop"
+  KOOKA_MENU=1 KOOKA_BIN=$B ${KOOKA_SH:-sh} "$B/kooka-wifi.sh" watch-both "$ID" >>"$L" 2>&1; R=$?
+  echo "ended: $R: $(tr '\n' ';' <"$D/kooka-wifi-result")" >>"$L"; cat "$D/kooka-wifi.log" >>"$L" 2>/dev/null; keep "$L"; fi
 [ $R = 0 ] && exit 0
 F=$(sed -n 's/^failed: //p' "$D/kooka-wifi-result" | head -n 1); case "$F" in stopped*) exit 0;; *"their Wi-Fi"*) F=wifi;; *"is open on the goggles"*) F=busy;; *"memory free"*) F=memory;; *"too hot"*|*"too warm"*) F=hot;; *"half an hour"*) F=time;; *) F=fail; ! grep -q "^restart needed" "$D/kooka-wifi.log" || F=restart;; esac
 "${KOOKA_BRIDGE:-/vendor/tinkerglass/current/mods/pcdisplay/bin/pcdisplay_bridge}" -1 -H -b -s 1280x720 -p 5599 -l "$M/kooka-bridge.log" $KOOKA_BRIDGE_ARGS & BP=$!

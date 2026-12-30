@@ -134,6 +134,7 @@ func (a *App) remember(kind, end string) {
 // One file for every time that KOOKABURRA was open, into a folder with the same name as on the goggles.
 func (a *App) fetchFlights(s State) {
 	const dir = "/data/local/tmp/kooka-logs"
+	a.learnID(s)
 	if o, _ := a.cmd(10*time.Second, s.Adb, "-s", s.Conn.Serial, "shell", "ls "+dir+"/*.log 2>/dev/null"); !strings.Contains(o, "kooka-logs/") {
 		return
 	}
