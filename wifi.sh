@@ -42,7 +42,7 @@ closed() { [ -n "$KOOKA_MENU" ] && [ -n "$BP" ] && [ -z "$CODE" ] && ! kill -0 $
 gone() { i=0; while kill -0 $1 2>/dev/null && [ $i -lt $2 ]; do sleep 1; i=$((i+1)); done; ! kill -0 $1 2>/dev/null; }
 unwatch() {                                             # the parts of the live picture, in the order that leaves nothing on: first the calls, then the radio, then the screen
   closed; [ -z "$SN" ] || { [ -e "$X" ] || { : >"$X"; STOPPED=1; }; gone $SN 20 || kill -KILL $SN 2>/dev/null; SN=; }
-  if [ -n "$RX" ]; then kill -TERM $RX 2>/dev/null; if ! gone $RX 60; then kill -KILL $RX; "$RXP" stock >>"$D/kooka-rx.log" 2>&1; fi; grep "^radio: " "$D/kooka-rx.log" | tail -n 1 >"$D/kooka-radio"; RX=; fi
+  if [ -n "$RX" ]; then kill -TERM $RX 2>/dev/null; if ! gone $RX 60; then kill -KILL $RX; fi; if ! grep -qE "^radio: (back|NOT)" "$D/kooka-rx.log"; then "$RXP" stock >>"$D/kooka-rx.log" 2>&1; fi; grep "^radio: " "$D/kooka-rx.log" | tail -n 1 >"$D/kooka-radio"; RX=; fi
   [ -z "$LV" ] || { [ -n "$FED" ] || kill -TERM $LV 2>/dev/null; gone $LV 10 || kill -KILL $LV 2>/dev/null; LV=; }
   [ -z "$BP" ] || { gone $BP 4 || kill -TERM $BP 2>/dev/null; gone $BP 5 || kill -KILL $BP 2>/dev/null; BP=; rm -f "$D/kooka-show.pid"; }
   rm -f "$D/kooka-pipe"; [ -z "$STOPPED" ] || { rm -f "$X"; STOPPED=; }; }

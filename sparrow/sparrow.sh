@@ -17,7 +17,7 @@ gone() { i=0; while kill -0 $1 2>/dev/null && [ $i -lt $2 ]; do sleep 1; i=$((i+
 # whatever happened: first the calls end, then the radio is given back, then the screen
 tidy() { trap '' INT TERM
   [ -z "$SN" ] || { : >"$X"; gone $SN 20 || kill -KILL $SN 2>/dev/null; SN=; }
-  if [ -n "$RX" ]; then kill -TERM $RX 2>/dev/null; if ! gone $RX 60; then kill -KILL $RX; "$B/sparrow-rx" stock >>"$D/rx.log" 2>&1; fi; grep -E "^radio: (back|NOT)" "$D/rx.log" | tail -n 1 >"$D/radio"; RX=; fi
+  if [ -n "$RX" ]; then kill -TERM $RX 2>/dev/null; if ! gone $RX 60; then kill -KILL $RX; fi; if ! grep -qE "^radio: (back|NOT)" "$D/rx.log"; then "$B/sparrow-rx" stock >>"$D/rx.log" 2>&1; fi; grep -E "^radio: (back|NOT)" "$D/rx.log" | tail -n 1 >"$D/radio"; RX=; fi
   [ -z "$LV" ] || { gone $LV 10 || kill -KILL $LV 2>/dev/null; LV=; }; [ -z "$BP" ] || { gone $BP 4 || kill -TERM $BP 2>/dev/null; gone $BP 5 || kill -KILL $BP 2>/dev/null; BP=; }
   if [ -n "$UP" ]; then npi tx_stop; npi stop; ip link set wlan0 down 2>>"$G"; UP=; fi; [ -z "$MADE" ] || rm -f "$W"; MADE=
   for f in $LOGS; do [ ! -L "$D/$f.log" ] || { rm -f "$D/$f.log"; [ ! -f "$M/sparrow-$f.log" ] || { cat "$M/sparrow-$f.log" >"$D/$f.log"; rm -f "$M/sparrow-$f.log"; }; }; done; rm -f "$D/pipe" "$M"/sparrow-*; }
